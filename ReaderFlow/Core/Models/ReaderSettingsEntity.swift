@@ -44,11 +44,50 @@ final class ReaderSettingsEntity {
 
 enum ReaderTheme: String, Codable, CaseIterable, Identifiable {
     case system
-    case light
+    case paper
+    case sepia
+    case dusk
+    case forest
     case dark
+    case oled
 
     var id: String {
         rawValue
+    }
+
+    var displayName: String {
+        switch self {
+        case .system: "System"
+        case .paper: "Paper"
+        case .sepia: "Sepia"
+        case .dusk: "Dusk"
+        case .forest: "Forest"
+        case .dark: "Dark"
+        case .oled: "True Black"
+        }
+    }
+
+    var detail: String {
+        switch self {
+        case .system: "Follows your device appearance"
+        case .paper: "Warm white with charcoal text"
+        case .sepia: "Soft parchment for relaxed reading"
+        case .dusk: "Muted lavender for evening reading"
+        case .forest: "Deep green with gentle cream text"
+        case .dark: "Low-glare charcoal"
+        case .oled: "Pure black for OLED displays"
+        }
+    }
+
+    var previewColors: (background: String, text: String) {
+        switch self {
+        case .system, .paper: ("#FBFAF7", "#171717")
+        case .sepia: ("#F4ECD8", "#352F25")
+        case .dusk: ("#EAE7F2", "#292534")
+        case .forest: ("#17231D", "#E8E3D5")
+        case .dark: ("#121212", "#F1EEE8")
+        case .oled: ("#000000", "#F4F1EA")
+        }
     }
 }
 

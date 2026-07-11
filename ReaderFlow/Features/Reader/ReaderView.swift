@@ -5,6 +5,7 @@ import UIKit
 struct ReaderView: View {
     @Environment(\.modelContext) private var modelContext
     @Environment(\.scenePhase) private var scenePhase
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Query private var settings: [ReaderSettingsEntity]
     @Query(sort: \ExcerptEntity.sortProgress) private var excerpts: [ExcerptEntity]
     let book: BookEntity
@@ -31,6 +32,7 @@ struct ReaderView: View {
     @State private var confirmationText: String?
     @State private var readerHTML: String?
     @State private var readerLoadError: String?
+    @State private var persistenceError: String?
     @State private var showingTableOfContents = false
     @State private var showingSettings = false
     @State private var navigationRequest: ReaderNavigationRequest?
@@ -75,9 +77,17 @@ struct ReaderView: View {
             .ignoresSafeArea()
 
             if showControls {
-                controls
-                    .padding()
-                    .transition(.move(edge: .bottom).combined(with: .opacity))
+                ReaderControlsView(
+                    isScrolling: isScrolling,
+                    speed: $speed,
+                    onTogglePlayback: { setReaderScrolling(!isScrolling) },
+                    onShowSettings: {
+                        pauseReaderAndFlushProgress()
+                        showingSettings = true
+                    }
+                )
+                .padding()
+                .transition(reduceMotion ? .opacity : .move(edge: .bottom).combined(with: .opacity))
             }
 
             if let confirmationText {
@@ -100,6 +110,11 @@ struct ReaderView: View {
         }
         .navigationTitle(book.title)
         .navigationBarTitleDisplayMode(.inline)
+        .alert("Could Not Save", isPresented: persistenceErrorPresentation) {
+            Button("OK") { persistenceError = nil }
+        } message: {
+            Text(persistenceError ?? "")
+        }
         .toolbar {
             ToolbarItemGroup(placement: .topBarTrailing) {
                 Button {
@@ -127,7 +142,7 @@ struct ReaderView: View {
             isScrolling = initialPosition == nil && book.lastOpenedAt != nil
             book.lastOpenedAt = .now
             book.lastOpenedSortKey = .now
-            try? modelContext.save()
+            saveModelContext(failureMessage: "ReaderFlow could not record that this book was opened.")
             showExcerptJumpConfirmationIfNeeded()
         }
         .onDisappear {
@@ -142,7 +157,7 @@ struct ReaderView: View {
         }
         .onChange(of: speed) { _, newSpeed in
             activeSettings.autoscrollSpeed = newSpeed
-            try? modelContext.save()
+            saveModelContext(failureMessage: "ReaderFlow could not save the new reading speed.")
         }
         .onChange(of: scenePhase) { _, newPhase in
             if newPhase != .active {
@@ -161,36 +176,6 @@ struct ReaderView: View {
                 SettingsView()
             }
         }
-    }
-
-    private var controls: some View {
-        VStack(spacing: 12) {
-            HStack {
-                Button {
-                    setReaderScrolling(!isScrolling)
-                } label: {
-                    Label(isScrolling ? "Pause" : "Start", systemImage: isScrolling ? "pause.fill" : "play.fill")
-                }
-                .buttonStyle(.borderedProminent)
-
-                Slider(value: $speed, in: 5 ... 120) {
-                    Text("Speed")
-                }
-                Text("\(Int(speed))")
-                    .font(.caption.monospacedDigit())
-                    .frame(width: 34, alignment: .trailing)
-            }
-
-            Button {
-                pauseReaderAndFlushProgress()
-                showingSettings = true
-            } label: {
-                Label("Reader Settings", systemImage: "textformat.size")
-                    .font(.callout)
-            }
-        }
-        .padding(14)
-        .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 8))
     }
 
     private var currentReaderHTML: String {
@@ -259,12 +244,7 @@ struct ReaderView: View {
         readerHTML = nil
 
         let bookId = book.id
-        let title = book.title
-        let contentFingerprint = book.contentFingerprint
-        let languageCode = book.languageCode
         let expandedDirectoryName = book.expandedDirectoryName
-        let documentSettings = ReaderDocumentSettings(activeSettings)
-        let currentBridgeToken = bridgeToken
 
         guard let expandedRootURL = expandedRootURL(bookId: bookId, expandedDirectoryName: expandedDirectoryName) else {
             readerLoadError = ReaderDocumentLoadError.missingExpandedDirectory.localizedDescription
@@ -272,31 +252,15 @@ struct ReaderView: View {
         }
 
         do {
-            let html = try await Task.detached(priority: .userInitiated) {
-                let package = try EPUBPackageParser().parseExpandedEPUB(at: expandedRootURL)
-                let chapters = try EPUBContentLoader().loadChapters(
-                    expandedRootURL: expandedRootURL,
-                    package: package,
-                    bookId: bookId
-                )
-                guard !chapters.isEmpty else {
-                    throw ReaderDocumentLoadError.emptyReadingOrder
-                }
-
-                return ContinuousDocumentBuilder(
-                    sanitizer: EPUBContentSanitizer(),
-                    resolver: package.resourceResolver
-                )
-                .buildDocument(
-                    title: title,
-                    chapters: chapters,
-                    settings: documentSettings,
-                    bridgeToken: currentBridgeToken,
-                    bookId: bookId,
-                    bookFingerprint: contentFingerprint,
-                    languageCode: languageCode
-                )
-            }.value
+            let html = try await ReaderDocumentLoader().load(
+                bookId: bookId,
+                title: book.title,
+                contentFingerprint: book.contentFingerprint,
+                languageCode: book.languageCode,
+                expandedRootURL: expandedRootURL,
+                settings: ReaderDocumentSettings(activeSettings),
+                bridgeToken: bridgeToken
+            )
 
             guard !Task.isCancelled else { return }
             readerHTML = html
@@ -316,7 +280,7 @@ struct ReaderView: View {
     private func ensureSettings() {
         guard settings.isEmpty else { return }
         modelContext.insert(ReaderSettingsEntity())
-        try? modelContext.save()
+        saveModelContext(failureMessage: "ReaderFlow could not create your reading settings.")
     }
 
     private func ensureReadingProgressStore() {
@@ -346,7 +310,11 @@ struct ReaderView: View {
         let update = progress.readingProgressUpdate(bookId: book.id, bookFingerprint: book.contentFingerprint)
         let progressStore = readingProgressStore ?? ReadingProgressStore(modelContainer: modelContext.container)
         Task {
-            try? await progressStore.save(update)
+            do {
+                try await progressStore.save(update)
+            } catch {
+                persistenceError = "ReaderFlow could not save your latest reading position. \(error.localizedDescription)"
+            }
         }
     }
 
@@ -404,7 +372,7 @@ struct ReaderView: View {
             isScrolling = isRunning
             showControls = !isRunning
         }
-        if animated {
+        if animated, !reduceMotion {
             withAnimation(.easeOut(duration: 0.2), updates)
         } else {
             updates()
@@ -448,15 +416,11 @@ struct ReaderView: View {
         }
 
         if state.running {
-            withAnimation(.easeOut(duration: 0.2)) {
-                showControls = false
-            }
+            updateControlsVisibility(false)
             return
         }
 
-        withAnimation(.easeOut(duration: 0.2)) {
-            showControls = true
-        }
+        updateControlsVisibility(true)
         requestProgressFlush()
         switch state.reason {
         case "manualScroll":
@@ -508,24 +472,30 @@ struct ReaderView: View {
         }
     }
 
+    private func updateControlsVisibility(_ visible: Bool) {
+        if reduceMotion {
+            showControls = visible
+        } else {
+            withAnimation(.easeOut(duration: 0.2)) {
+                showControls = visible
+            }
+        }
+    }
+
     private func saveSelection(_ selection: ReaderSelectionPayload) {
-        let encoder = JSONEncoder()
-        let locatorData = (try? encoder.encode(selection.locator)) ?? Data()
-        let excerpt = ExcerptEntity(
-            id: selection.highlightId,
-            bookId: book.id,
-            bookTitleSnapshot: book.title,
-            authorDisplaySnapshot: book.authorDisplay,
-            chapterTitle: selection.locator.chapterTitle,
-            selectedText: selection.selectedText,
-            contextBefore: selection.contextBefore,
-            contextAfter: selection.contextAfter,
-            locatorJSON: locatorData,
-            copiedToClipboard: activeSettings.autoCopyHighlights,
-            sortProgress: selection.locator.totalProgression
-        )
-        modelContext.insert(excerpt)
-        try? modelContext.save()
+        do {
+            try ReaderExcerptSaver(modelContext: modelContext).save(
+                selection: selection,
+                book: book,
+                copiedToClipboard: activeSettings.autoCopyHighlights
+            )
+        } catch {
+            persistenceError = "This excerpt could not be saved. \(error.localizedDescription)"
+            if activeSettings.hapticsEnabled {
+                UINotificationFeedbackGenerator().notificationOccurred(.error)
+            }
+            return
+        }
         confirmationText = activeSettings.autoCopyHighlights ? "Excerpt saved and copied" : "Excerpt saved"
         if activeSettings.autoCopyHighlights {
             UIPasteboard.general.string = selection.selectedText
@@ -537,129 +507,23 @@ struct ReaderView: View {
             confirmationText = nil
         }
     }
-}
 
-private struct TableOfContentsListView: View {
-    let entries: [TableOfContentsEntry]
-    let onSelect: (TableOfContentsEntry) -> Void
-
-    private var flattenedEntries: [FlattenedTableOfContentsEntry] {
-        FlattenedTableOfContentsEntry.flatten(entries)
-    }
-
-    var body: some View {
-        List(flattenedEntries) { item in
-            Button {
-                onSelect(item.entry)
-            } label: {
-                HStack(spacing: 10) {
-                    Color.clear
-                        .frame(width: CGFloat(item.level * 14), height: 1)
-                    Text(item.entry.title)
-                        .foregroundStyle(.primary)
-                    Spacer()
-                    Image(systemName: "chevron.right")
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
+    private var persistenceErrorPresentation: Binding<Bool> {
+        Binding(
+            get: { persistenceError != nil },
+            set: {
+                if !$0 {
+                    persistenceError = nil
                 }
             }
-        }
-        .navigationTitle("Contents")
-        .navigationBarTitleDisplayMode(.inline)
-    }
-}
-
-private struct FlattenedTableOfContentsEntry: Identifiable {
-    var id: String
-    var entry: TableOfContentsEntry
-    var level: Int
-
-    static func flatten(_ entries: [TableOfContentsEntry]) -> [FlattenedTableOfContentsEntry] {
-        flatten(entries, level: 0, path: "")
-    }
-
-    private static func flatten(
-        _ entries: [TableOfContentsEntry],
-        level: Int,
-        path: String
-    ) -> [FlattenedTableOfContentsEntry] {
-        entries.enumerated().flatMap { index, entry in
-            let entryPath = path.isEmpty ? "\(index)" : "\(path).\(index)"
-            return [
-                FlattenedTableOfContentsEntry(id: entryPath + entry.id, entry: entry, level: level),
-            ] + flatten(entry.children, level: level + 1, path: entryPath)
-        }
-    }
-}
-
-private enum ReaderDocumentLoadError: LocalizedError {
-    case missingExpandedDirectory
-    case emptyReadingOrder
-
-    var errorDescription: String? {
-        switch self {
-        case .missingExpandedDirectory:
-            "ReaderFlow could not find this book's extracted EPUB files."
-        case .emptyReadingOrder:
-            "ReaderFlow could not find readable chapters in this EPUB."
-        }
-    }
-}
-
-private extension ReaderNavigationRequest {
-    init(id: UUID, position: ReaderInitialPosition, highlightId: UUID? = nil) {
-        self.init(
-            id: id,
-            href: position.href,
-            chapterProgression: position.chapterProgression,
-            fallbackProgress: position.progress,
-            scrollY: position.scrollY,
-            documentHeight: position.documentHeight,
-            highlightId: highlightId
-        )
-    }
-}
-
-private extension ReaderProgressMessage {
-    var boundedTotalProgression: Double {
-        bounded(totalProgression)
-    }
-
-    func readingProgressUpdate(bookId: UUID, bookFingerprint: String, openedAt: Date = .now) -> ReadingProgressUpdate {
-        ReadingProgressUpdate(
-            bookId: bookId,
-            bookFingerprint: bookFingerprint,
-            readingProgress: boundedTotalProgression,
-            locatorJSON: encodedLocator(bookId: bookId, bookFingerprint: bookFingerprint, createdAt: openedAt),
-            openedAt: openedAt
         )
     }
 
-    func encodedLocator(bookId: UUID, bookFingerprint: String) -> Data? {
-        encodedLocator(bookId: bookId, bookFingerprint: bookFingerprint, createdAt: .now)
-    }
-
-    private func encodedLocator(bookId: UUID, bookFingerprint: String, createdAt: Date) -> Data? {
-        let locator = ReaderLocator(
-            bookId: bookId,
-            bookFingerprint: bookFingerprint,
-            spineIndex: max(0, spineIndex ?? 0),
-            href: href ?? "",
-            chapterTitle: chapterTitle,
-            chapterProgression: bounded(chapterProgression ?? totalProgression),
-            totalProgression: bounded(totalProgression),
-            scrollY: max(0, scrollY),
-            documentHeight: max(1, documentHeight),
-            textQuote: nil,
-            domTextPath: nil,
-            contentHash: nil,
-            readiumLocatorJSON: nil,
-            createdAt: createdAt
-        )
-        return try? JSONEncoder().encode(locator)
-    }
-
-    private func bounded(_ value: Double) -> Double {
-        min(1, max(0, value))
+    private func saveModelContext(failureMessage: String) {
+        do {
+            try modelContext.save()
+        } catch {
+            persistenceError = "\(failureMessage) \(error.localizedDescription)"
+        }
     }
 }

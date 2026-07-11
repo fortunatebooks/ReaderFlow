@@ -38,6 +38,7 @@ struct ContinuousDocumentBuilder {
         bookFingerprint: String = "",
         languageCode: String? = nil
     ) -> String {
+        let scriptNonce = bridgeToken.replacingOccurrences(of: "-", with: "")
         let chapterHTML = chapters.enumerated()
             .map { index, chapter in
                 sectionHTML(index: index, chapter: chapter)
@@ -49,22 +50,18 @@ struct ContinuousDocumentBuilder {
         <html lang="\(ReaderHTMLLanguage.attributeValue(for: languageCode))" dir="auto">
         <head>
           <meta name="viewport" content="width=device-width, initial-scale=1.0">
+          <meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src readerflow: data:; media-src readerflow:; font-src readerflow:; style-src 'unsafe-inline' readerflow:; script-src 'nonce-\(scriptNonce)'">
           <style>
             \(ReaderWebAssets.css)
             \(settings.cssCustomProperties)
           </style>
           <title>\(title.htmlEscaped)</title>
         </head>
-        <body>
+        <body data-readerflow-bridge-token="\(bridgeToken.htmlEscaped)" data-readerflow-book-id="\(bookId?.uuidString ?? "00000000-0000-0000-0000-000000000000")" data-readerflow-book-fingerprint="\(bookFingerprint.htmlEscaped)">
           <main id="book">
             \(chapterHTML)
           </main>
-          <script>
-            window.__readerFlowBridgeToken = "\(bridgeToken.htmlEscaped)";
-            window.__readerFlowBookId = "\(bookId?.uuidString ?? "00000000-0000-0000-0000-000000000000")";
-            window.__readerFlowBookFingerprint = "\(bookFingerprint.htmlEscaped)";
-          </script>
-          <script>
+          <script nonce="\(scriptNonce)">
             \(ReaderWebAssets.javascript)
           </script>
         </body>
@@ -133,19 +130,31 @@ struct ReaderDocumentSettings: Hashable {
               }
             }
             """
-        case .light:
+        case .paper:
             """
             :root {
               \(baseCSSVariables(colors: .light))
             }
             """
+        case .sepia:
+            fixedThemeCSS(.sepia)
+        case .dusk:
+            fixedThemeCSS(.dusk)
+        case .forest:
+            fixedThemeCSS(.forest)
         case .dark:
-            """
-            :root {
-              \(baseCSSVariables(colors: .dark))
-            }
-            """
+            fixedThemeCSS(.dark)
+        case .oled:
+            fixedThemeCSS(.oled)
         }
+    }
+
+    private func fixedThemeCSS(_ colors: ReaderDocumentColors) -> String {
+        """
+        :root {
+          \(baseCSSVariables(colors: colors))
+        }
+        """
     }
 
     private func baseCSSVariables(colors: ReaderDocumentColors) -> String {
@@ -184,6 +193,34 @@ private struct ReaderDocumentColors: Hashable {
         text: "#f1eee8",
         mutedText: "#b8b1a7",
         selection: "rgba(255, 202, 80, 0.42)"
+    )
+
+    static let sepia = ReaderDocumentColors(
+        background: "#f4ecd8",
+        text: "#352f25",
+        mutedText: "#716451",
+        selection: "rgba(214, 161, 63, 0.42)"
+    )
+
+    static let dusk = ReaderDocumentColors(
+        background: "#eae7f2",
+        text: "#292534",
+        mutedText: "#655f72",
+        selection: "rgba(151, 123, 204, 0.34)"
+    )
+
+    static let forest = ReaderDocumentColors(
+        background: "#17231d",
+        text: "#e8e3d5",
+        mutedText: "#afa998",
+        selection: "rgba(196, 164, 82, 0.42)"
+    )
+
+    static let oled = ReaderDocumentColors(
+        background: "#000000",
+        text: "#f4f1ea",
+        mutedText: "#aaa69d",
+        selection: "rgba(255, 203, 71, 0.46)"
     )
 }
 

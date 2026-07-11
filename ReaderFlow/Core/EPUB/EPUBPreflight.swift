@@ -26,12 +26,14 @@ struct EPUBPreflightLimits {
     var maximumXHTMLSizeBytes: Int64 = 8 * 1024 * 1024
     var maximumSpineItemCount: Int = 400
     var maximumImageCount: Int = 1000
+    var maximumEstimatedDomNodeCount: Int = 300_000
 
     func allows(_ result: EPUBPreflightResult) -> Bool {
         result.compressedSizeBytes <= maximumCompressedSizeBytes &&
             result.expandedSizeBytes <= maximumExpandedSizeBytes &&
             result.xhtmlSizeBytes <= maximumXHTMLSizeBytes &&
             result.spineItemCount <= maximumSpineItemCount &&
-            result.imageCount <= maximumImageCount
+            result.imageCount <= maximumImageCount &&
+            result.estimatedDomNodeCount <= maximumEstimatedDomNodeCount
     }
 }

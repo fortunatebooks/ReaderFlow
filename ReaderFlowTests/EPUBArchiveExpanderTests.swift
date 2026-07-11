@@ -9,6 +9,7 @@ struct EPUBArchiveExpanderTests {
         #expect(!EPUBArchiveExpander.isSafeArchivePath("/absolute/path.xhtml"))
         #expect(!EPUBArchiveExpander.isSafeArchivePath("../secret.txt"))
         #expect(!EPUBArchiveExpander.isSafeArchivePath("OPS/../secret.txt"))
+        #expect(!EPUBArchiveExpander.isSafeArchivePath("OPS\\..\\secret.txt"))
         #expect(!EPUBArchiveExpander.isSafeArchivePath("%2e%2e/secret.txt"))
         #expect(!EPUBArchiveExpander.isSafeArchivePath(""))
     }

@@ -298,8 +298,8 @@ struct EPUBContentLoaderTests {
         #expect(!chapters[0].bodyHTML.contains("} body"))
         #expect(!chapters[0].bodyHTML.contains("color: red"))
         #expect(chapters[1].bodyHTML.contains("#rf-spine-1 p{ font-style: italic; }"))
-        #expect(!chapters[0].bodyHTML.contains("#rf-spine-1"))
-        #expect(!chapters[1].bodyHTML.contains("#rf-spine-0"))
+        #expect(!chapters[0].bodyHTML.contains("#rf-spine-1 p"))
+        #expect(!chapters[1].bodyHTML.contains("#rf-spine-0 p"))
         #expect(chapters[0].bodyHTML.contains("readerflow://book/22222222-2222-2222-2222-222222222222/OEBPS/Images/dropcap.png"))
         #expect(chapters[0].bodyHTML.contains("readerflow://book/22222222-2222-2222-2222-222222222222/OEBPS/Images/ornament.svg"))
         #expect(!chapters[0].bodyHTML.localizedCaseInsensitiveContains("<script"))
@@ -598,6 +598,43 @@ struct EPUBPackageParserTests {
         #expect(entries.first?.title == "Chapter One")
         #expect(entries.first?.href == "OEBPS/Text/chapter1.xhtml")
         #expect(entries.first?.children.first?.title == "Chapter Two Note")
+        #expect(entries.first?.children.first?.href == "OEBPS/Text/chapter2.xhtml#note")
+    }
+
+    @Test func parsesNestedEPUB2NCXTableOfContents() throws {
+        let fileManager = FileManager.default
+        let rootURL = fileManager.temporaryDirectory
+            .appendingPathComponent("ReaderFlowNCXTests")
+            .appendingPathComponent(UUID().uuidString)
+        defer { try? fileManager.removeItem(at: rootURL) }
+        try fileManager.createDirectory(at: rootURL.appendingPathComponent("OEBPS"), withIntermediateDirectories: true)
+        try write(
+            """
+            <?xml version="1.0" encoding="utf-8"?>
+            <ncx xmlns="http://www.daisy.org/z3986/2005/ncx/" version="2005-1"><navMap><navPoint id="one"><navLabel><text>Chapter One</text></navLabel><content src="Text/chapter1.xhtml"/><navPoint id="note"><navLabel><text>Important Note</text></navLabel><content src="Text/chapter2.xhtml#note"/></navPoint></navPoint></navMap></ncx>
+            """,
+            to: rootURL.appendingPathComponent("OEBPS/toc.ncx")
+        )
+        let package = EPUBPackageDocument(
+            opfPath: "OEBPS/package.opf",
+            packageRoot: "OEBPS",
+            metadata: .empty,
+            manifest: [
+                .init(id: "ncx", href: "toc.ncx", mediaType: "application/x-dtbncx+xml", properties: []),
+                .init(id: "one", href: "Text/chapter1.xhtml", mediaType: "application/xhtml+xml", properties: []),
+                .init(id: "two", href: "Text/chapter2.xhtml", mediaType: "application/xhtml+xml", properties: []),
+            ],
+            spine: [.init(idref: "one", linear: true), .init(idref: "two", linear: true)]
+        )
+
+        let entries = try EPUBTableOfContentsParser().parseTableOfContents(
+            expandedRootURL: rootURL,
+            package: package
+        )
+
+        #expect(entries.first?.title == "Chapter One")
+        #expect(entries.first?.href == "OEBPS/Text/chapter1.xhtml")
+        #expect(entries.first?.children.first?.title == "Important Note")
         #expect(entries.first?.children.first?.href == "OEBPS/Text/chapter2.xhtml#note")
     }
 

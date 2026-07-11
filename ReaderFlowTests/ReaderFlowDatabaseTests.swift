@@ -155,6 +155,8 @@ struct ReaderFlowDatabaseTests {
             readiumLocatorJSON: nil,
             createdAt: createdAt
         )
-        return try? JSONEncoder().encode(locator)
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = .sortedKeys
+        return try? encoder.encode(locator)
     }
 }

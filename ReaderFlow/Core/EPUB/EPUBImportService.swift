@@ -22,7 +22,11 @@ struct EPUBImportService {
         self.preflightLimits = preflightLimits
     }
 
-    func importEPUB(from sourceURL: URL, knownFingerprints: Set<String>) async throws -> ImportedEPUBDraft {
+    func importEPUB(
+        from sourceURL: URL,
+        knownFingerprints: Set<String>,
+        originalFileName: String? = nil
+    ) async throws -> ImportedEPUBDraft {
         let didStartAccessing = sourceURL.startAccessingSecurityScopedResource()
         defer {
             if didStartAccessing {
@@ -32,7 +36,6 @@ struct EPUBImportService {
 
         let importId = UUID()
         let bookId = UUID()
-        var didPromoteStagedBook = false
         do {
             let sourceSize = try fileSize(at: sourceURL)
             guard sourceSize <= preflightLimits.maximumCompressedSizeBytes else {
@@ -73,8 +76,7 @@ struct EPUBImportService {
                 package: package
             )) ?? []
 
-            try fileStore.promoteStagedBook(importId: importId, bookId: bookId)
-            didPromoteStagedBook = true
+            _ = try fileStore.promoteStagedBook(importId: importId, bookId: bookId)
 
             return ImportedEPUBDraft(
                 id: bookId,
@@ -83,7 +85,7 @@ struct EPUBImportService {
                 authors: package.metadata.creators.map { AuthorPayload(name: $0) },
                 languageCode: package.metadata.language,
                 coverFileName: coverFileName(in: package),
-                originalFileName: sourceURL.lastPathComponent,
+                originalFileName: originalFileName ?? sourceURL.lastPathComponent,
                 epubFileName: "source.epub",
                 expandedDirectoryName: "expanded",
                 fileSizeBytes: sourceSize,
@@ -94,9 +96,6 @@ struct EPUBImportService {
             )
         } catch {
             try? fileStore.removeStagedImport(importId: importId)
-            if didPromoteStagedBook {
-                try? fileStore.removeBookFiles(bookId: bookId)
-            }
             throw error
         }
     }
@@ -153,7 +152,9 @@ struct EPUBImportService {
     }
 }
 
-struct ImportedEPUBDraft {
+/// The draft is assembled off the main actor and transferred once into SwiftData.
+/// Its members are value snapshots or immutable parser results during that transfer.
+struct ImportedEPUBDraft: @unchecked Sendable {
     var id: UUID
     var title: String
     var authorDisplay: String

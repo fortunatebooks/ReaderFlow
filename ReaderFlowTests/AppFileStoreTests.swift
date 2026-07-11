@@ -68,6 +68,19 @@ struct AppFileStoreTests {
         }
     }
 
+    @Test func launchCleanupRemovesEveryAbandonedStagingDirectory() throws {
+        let fileManager = FileManager.default
+        let rootURL = temporaryRootURL()
+        defer { try? fileManager.removeItem(at: rootURL) }
+        let store = try AppFileStore(rootURL: rootURL, fileManager: fileManager)
+        _ = try store.stagingDirectory(for: UUID(), fileManager: fileManager)
+        _ = try store.stagingDirectory(for: UUID(), fileManager: fileManager)
+
+        try store.removeAllStagedImports(fileManager: fileManager)
+
+        #expect(try fileManager.contentsOfDirectory(atPath: store.stagingURL.path).isEmpty)
+    }
+
     @Test func removesOnlyStaleRegularExportFiles() throws {
         let fileManager = FileManager.default
         let rootURL = temporaryRootURL()

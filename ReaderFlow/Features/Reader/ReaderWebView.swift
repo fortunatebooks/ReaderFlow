@@ -92,6 +92,8 @@ struct ReaderWebView: UIViewRepresentable {
     func makeUIView(context: Context) -> WKWebView {
         let configuration = WKWebViewConfiguration()
         configuration.allowsInlineMediaPlayback = false
+        configuration.websiteDataStore = .nonPersistent()
+        configuration.preferences.javaScriptCanOpenWindowsAutomatically = false
         configuration.setURLSchemeHandler(
             ReaderResourceSchemeHandler(expectedBookId: expectedBookId, bookResourceRootURL: bookResourceRootURL),
             forURLScheme: "readerflow"
@@ -126,8 +128,11 @@ struct ReaderWebView: UIViewRepresentable {
             context.coordinator.isDocumentReady = false
             context.coordinator.hasAppliedInitialProgress = false
             context.coordinator.appliedHighlightsSignature = nil
+            context.coordinator.pendingHighlightsSignature = nil
             context.coordinator.appliedNavigationRequestID = nil
+            context.coordinator.pendingNavigationRequestID = nil
             context.coordinator.appliedProgressRequestID = nil
+            context.coordinator.pendingProgressRequestID = nil
             webView.loadHTMLString(html, baseURL: nil)
             return
         }
@@ -154,8 +159,11 @@ struct ReaderWebView: UIViewRepresentable {
         var currentHighlights: [ReaderHighlightPayload]
         var currentProgressRequestID: UUID?
         var appliedNavigationRequestID: UUID?
+        var pendingNavigationRequestID: UUID?
         var appliedHighlightsSignature: String?
+        var pendingHighlightsSignature: String?
         var appliedProgressRequestID: UUID?
+        var pendingProgressRequestID: UUID?
         var currentSpeed: Double
         var currentIsScrolling: Bool
         var isDocumentReady = false
@@ -232,19 +240,16 @@ struct ReaderWebView: UIViewRepresentable {
 
         func webView(
             _ webView: WKWebView,
-            decidePolicyFor navigationAction: WKNavigationAction,
-            decisionHandler: @escaping (WKNavigationActionPolicy) -> Void
-        ) {
+            decidePolicyFor navigationAction: WKNavigationAction
+        ) async -> WKNavigationActionPolicy {
             guard let url = navigationAction.request.url else {
-                decisionHandler(.cancel)
-                return
+                return .cancel
             }
 
             if url.scheme == "about" || url.scheme == "readerflow" {
-                decisionHandler(.allow)
-            } else {
-                decisionHandler(.cancel)
+                return .allow
             }
+            return .cancel
         }
 
         func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
@@ -257,11 +262,12 @@ struct ReaderWebView: UIViewRepresentable {
 
         func applyNavigationIfNeeded(to webView: WKWebView) {
             guard let request = currentNavigationRequest,
-                  request.id != appliedNavigationRequestID
+                  request.id != appliedNavigationRequestID,
+                  request.id != pendingNavigationRequestID
             else {
                 return
             }
-            appliedNavigationRequestID = request.id
+            pendingNavigationRequestID = request.id
             let hrefLiteral = javaScriptStringLiteral(request.href ?? "")
             let chapterProgression = boundedJavaScriptNumberLiteral(request.chapterProgression)
             let fallbackProgress = boundedJavaScriptNumberLiteral(request.fallbackProgress)
@@ -275,34 +281,66 @@ struct ReaderWebView: UIViewRepresentable {
                   window.ReaderFlow.pulseHighlight(\(highlightID));
                 }
                 """
-            )
-            DispatchQueue.main.async { [onNavigationApplied] in
-                onNavigationApplied(request.id)
+            ) { [weak self] _, error in
+                DispatchQueue.main.async {
+                    guard let self else { return }
+                    if self.pendingNavigationRequestID == request.id {
+                        self.pendingNavigationRequestID = nil
+                    }
+                    guard error == nil else { return }
+                    self.appliedNavigationRequestID = request.id
+                    self.onNavigationApplied(request.id)
+                }
             }
         }
 
         func applyHighlightsIfNeeded(to webView: WKWebView) {
-            let signature = highlightsSignature(currentHighlights)
-            guard signature != appliedHighlightsSignature else {
-                return
-            }
-            appliedHighlightsSignature = signature
-            guard let data = try? JSONEncoder().encode(currentHighlights),
+            let encoder = JSONEncoder()
+            encoder.outputFormatting = [.sortedKeys]
+            guard let data = try? encoder.encode(currentHighlights),
                   let json = String(data: data, encoding: .utf8)
             else {
                 return
             }
-            webView.evaluateJavaScript("window.ReaderFlow && window.ReaderFlow.applyHighlights(\(json));")
+            let signature = data.base64EncodedString()
+            guard signature != appliedHighlightsSignature,
+                  signature != pendingHighlightsSignature
+            else {
+                return
+            }
+            pendingHighlightsSignature = signature
+            webView.evaluateJavaScript("window.ReaderFlow && window.ReaderFlow.applyHighlights(\(json));") { [weak self] _, error in
+                DispatchQueue.main.async {
+                    guard let self else { return }
+                    if self.pendingHighlightsSignature == signature {
+                        self.pendingHighlightsSignature = nil
+                    }
+                    if error == nil {
+                        self.appliedHighlightsSignature = signature
+                    }
+                }
+            }
         }
 
         func applyProgressRequestIfNeeded(to webView: WKWebView) {
             guard let requestID = currentProgressRequestID,
-                  requestID != appliedProgressRequestID
+                  requestID != appliedProgressRequestID,
+                  requestID != pendingProgressRequestID
             else {
                 return
             }
-            appliedProgressRequestID = requestID
-            webView.evaluateJavaScript("window.ReaderFlow && window.ReaderFlow.reportProgress();")
+            pendingProgressRequestID = requestID
+            webView.evaluateJavaScript("window.ReaderFlow && window.ReaderFlow.reportProgress();") { [weak self] _, error in
+                DispatchQueue.main.async {
+                    guard let self else { return }
+                    if self.pendingProgressRequestID == requestID {
+                        self.pendingProgressRequestID = nil
+                    }
+                    if error == nil {
+                        self.appliedProgressRequestID = requestID
+                    }
+                }
+            }
         }
 
         func reportProgressBeforeDismantle(from webView: WKWebView) {
@@ -324,14 +362,20 @@ struct ReaderWebView: UIViewRepresentable {
 
             let command = """
             \(initialProgressCommand)
-            window.ReaderFlow && window.ReaderFlow.setSpeed(\(currentSpeed));
+            window.ReaderFlow && window.ReaderFlow.setSpeed(\(boundedSpeed(currentSpeed)));
             window.ReaderFlow && window.ReaderFlow.\(currentIsScrolling ? "start" : "pause")();
             """
             webView.evaluateJavaScript(command)
         }
 
         private func boundedProgress(_ value: Double) -> Double {
-            min(1, max(0, value))
+            guard value.isFinite else { return 0 }
+            return min(1, max(0, value))
+        }
+
+        private func boundedSpeed(_ value: Double) -> Double {
+            guard value.isFinite else { return 25 }
+            return min(120, max(5, value))
         }
 
         private func javaScriptStringLiteral(_ value: String) -> String {
@@ -344,7 +388,7 @@ struct ReaderWebView: UIViewRepresentable {
         }
 
         private func boundedJavaScriptNumberLiteral(_ value: Double?) -> String {
-            guard let value else {
+            guard let value, value.isFinite else {
                 return "null"
             }
             return String(min(1, max(0, value)))
@@ -357,12 +401,6 @@ struct ReaderWebView: UIViewRepresentable {
                 return "null"
             }
             return String(max(0, value))
-        }
-
-        private func highlightsSignature(_ highlights: [ReaderHighlightPayload]) -> String {
-            highlights
-                .map { "\($0.id.uuidString):\($0.locator.href):\($0.locator.totalProgression):\($0.selectedText):\($0.contextBefore):\($0.contextAfter):\($0.locator.textQuote?.prefix ?? ""):\($0.locator.textQuote?.suffix ?? "")" }
-                .joined(separator: "|")
         }
 
         private func decode<T: Decodable>(_ type: T.Type, from object: Any?) -> T? {

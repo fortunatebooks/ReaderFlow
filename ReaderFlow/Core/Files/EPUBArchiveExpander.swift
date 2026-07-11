@@ -3,6 +3,8 @@ import ReadiumZIPFoundation
 
 struct EPUBArchiveExpander {
     private let fileManager: FileManager
+    private let maximumEntryCount = 10000
+    private let maximumSingleEntryBytes: Int64 = 64 * 1024 * 1024
 
     init(fileManager: FileManager = .default) {
         self.fileManager = fileManager
@@ -19,7 +21,7 @@ struct EPUBArchiveExpander {
         try await fileManager.unzipItem(
             at: sourceURL.absoluteURL,
             to: destinationURL.absoluteURL,
-            skipCRC32: true,
+            skipCRC32: false,
             allowUncontainedSymlinks: false
         )
         try removeIgnoredMetadata(from: destinationURL)
@@ -36,9 +38,17 @@ struct EPUBArchiveExpander {
         var estimatedDomNodeCount = 0
         var hasRightsManagementFile = false
 
-        for entry in try await archive.entries() {
+        let entries = try await archive.entries()
+        guard entries.count <= maximumEntryCount else {
+            throw EPUBArchiveExpansionError.tooManyEntries
+        }
+        var normalizedPaths: Set<String> = []
+        for entry in entries {
             guard Self.isSafeArchivePath(entry.path) else {
                 throw EPUBArchiveExpansionError.unsafeEntryPath(entry.path)
+            }
+            guard normalizedPaths.insert(entry.path.lowercased()).inserted else {
+                throw EPUBArchiveExpansionError.duplicateEntryPath(entry.path)
             }
 
             let path = entry.path.lowercased()
@@ -46,12 +56,17 @@ struct EPUBArchiveExpander {
                 hasRightsManagementFile = true
             }
             let uncompressedSize = Int64(clamping: entry.uncompressedSize)
+            guard uncompressedSize <= maximumSingleEntryBytes else {
+                throw EPUBArchiveExpansionError.entryTooLarge(entry.path)
+            }
             expandedSizeBytes = saturatingAdd(expandedSizeBytes, max(0, uncompressedSize))
 
             if path.hasSuffix(".xhtml") || path.hasSuffix(".html") || path.hasSuffix(".htm") {
                 xhtmlSizeBytes = saturatingAdd(xhtmlSizeBytes, max(0, uncompressedSize))
                 xhtmlEntryCount += 1
-                estimatedDomNodeCount = estimatedDomNodeCount.saturatingAdd(max(1, Int(clamping: uncompressedSize / 80)))
+                // Short markup can create a node with only a handful of bytes; use a conservative
+                // divisor so pathological, tag-dense books are rejected before building one DOM.
+                estimatedDomNodeCount = estimatedDomNodeCount.saturatingAdd(max(1, Int(clamping: uncompressedSize / 16)))
             }
 
             if path.hasSuffix(".jpg") || path.hasSuffix(".jpeg") || path.hasSuffix(".png") ||
@@ -75,9 +90,20 @@ struct EPUBArchiveExpander {
 
     func validateArchiveEntries(at sourceURL: URL) async throws {
         let archive = try await Archive(url: sourceURL.absoluteURL, accessMode: .read)
-        for entry in try await archive.entries() {
+        let entries = try await archive.entries()
+        guard entries.count <= maximumEntryCount else {
+            throw EPUBArchiveExpansionError.tooManyEntries
+        }
+        var normalizedPaths: Set<String> = []
+        for entry in entries {
             guard Self.isSafeArchivePath(entry.path) else {
                 throw EPUBArchiveExpansionError.unsafeEntryPath(entry.path)
+            }
+            guard normalizedPaths.insert(entry.path.lowercased()).inserted else {
+                throw EPUBArchiveExpansionError.duplicateEntryPath(entry.path)
+            }
+            guard Int64(clamping: entry.uncompressedSize) <= maximumSingleEntryBytes else {
+                throw EPUBArchiveExpansionError.entryTooLarge(entry.path)
             }
         }
     }
@@ -85,7 +111,9 @@ struct EPUBArchiveExpander {
     static func isSafeArchivePath(_ path: String) -> Bool {
         guard !path.isEmpty,
               let decoded = path.removingPercentEncoding,
-              !decoded.hasPrefix("/")
+              !decoded.hasPrefix("/"),
+              !decoded.contains("\\"),
+              !decoded.contains("\u{0}")
         else {
             return false
         }
@@ -148,11 +176,20 @@ struct ExpandedEPUBArchive: Hashable {
 
 enum EPUBArchiveExpansionError: LocalizedError, Equatable {
     case unsafeEntryPath(String)
+    case duplicateEntryPath(String)
+    case entryTooLarge(String)
+    case tooManyEntries
 
     var errorDescription: String? {
         switch self {
         case let .unsafeEntryPath(path):
             "EPUB archive contains an unsafe path: \(path)"
+        case let .duplicateEntryPath(path):
+            "EPUB archive contains a duplicate path: \(path)"
+        case let .entryTooLarge(path):
+            "EPUB archive contains an oversized file: \(path)"
+        case .tooManyEntries:
+            "EPUB archive contains too many files."
         }
     }
 }

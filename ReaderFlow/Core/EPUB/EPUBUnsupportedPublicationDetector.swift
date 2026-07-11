@@ -16,6 +16,7 @@ enum EPUBUnsupportedPublicationDetector {
 
     static func hasProtectedEncryptionMetadata(_ data: Data) -> Bool {
         let parser = XMLParser(data: data)
+        parser.shouldResolveExternalEntities = false
         let delegate = EncryptionXMLParserDelegate()
         parser.delegate = delegate
         parser.shouldProcessNamespaces = true
@@ -42,6 +43,7 @@ enum EPUBUnsupportedPublicationDetector {
 
     static func hasAppleFixedLayoutDisplayOptions(_ data: Data) -> Bool {
         let parser = XMLParser(data: data)
+        parser.shouldResolveExternalEntities = false
         let delegate = AppleDisplayOptionsXMLParserDelegate()
         parser.delegate = delegate
         parser.shouldProcessNamespaces = true

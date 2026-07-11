@@ -4,6 +4,7 @@ import UIKit
 
 struct LibraryView: View {
     @Environment(\.modelContext) private var modelContext
+    @Environment(\.horizontalSizeClass) private var horizontalSizeClass
     @Query(sort: \BookEntity.titleSortKey) private var books: [BookEntity]
     @Query(sort: \ExcerptEntity.createdAt, order: .reverse) private var excerpts: [ExcerptEntity]
     @State private var showingImporter = false
@@ -12,6 +13,8 @@ struct LibraryView: View {
     @State private var searchText = ""
     @State private var sortMode: LibrarySortMode = .recent
     @State private var pendingArchiveBook: BookEntity?
+    @State private var isImporting = false
+    private let importPipeline = LibraryImportPipeline()
 
     private var activeBooks: [BookEntity] {
         books.filter { !$0.isArchived }
@@ -32,6 +35,8 @@ struct LibraryView: View {
                     emptyState
                 } else if visibleBooks.isEmpty {
                     noMatchesState
+                } else if horizontalSizeClass == .regular {
+                    bookGrid
                 } else {
                     bookList
                 }
@@ -68,6 +73,7 @@ struct LibraryView: View {
                     } label: {
                         Label("Import", systemImage: "plus")
                     }
+                    .disabled(isImporting)
 
                     NavigationLink {
                         SettingsView()
@@ -78,7 +84,7 @@ struct LibraryView: View {
             }
             .fileImporter(
                 isPresented: $showingImporter,
-                allowedContentTypes: [.readerFlowEPUB],
+                allowedContentTypes: ImportDocumentType.allowedContentTypes,
                 allowsMultipleSelection: false,
                 onCompletion: handleImportResult
             )
@@ -107,7 +113,12 @@ struct LibraryView: View {
                 Text(archiveConfirmationMessage)
             }
             .onOpenURL { url in
-                importEPUB(from: url)
+                importDocument(from: url)
+            }
+            .overlay {
+                if isImporting {
+                    ImportProgressView()
+                }
             }
         }
     }
@@ -116,12 +127,12 @@ struct LibraryView: View {
         ContentUnavailableView {
             Label("ReaderFlow", systemImage: "book")
         } description: {
-            Text("Import a DRM-free EPUB to begin.")
+            Text("Import an EPUB, Word document, text file, Markdown, or HTML to begin.")
         } actions: {
             Button {
                 showingImporter = true
             } label: {
-                Label("Import EPUB", systemImage: "plus")
+                Label("Import Book or Document", systemImage: "plus")
             }
             .buttonStyle(.borderedProminent)
         }
@@ -141,6 +152,51 @@ struct LibraryView: View {
                 ForEach(visibleBooks) { book in
                     bookRow(for: book)
                 }
+            }
+        }
+    }
+
+    private var bookGrid: some View {
+        ScrollView {
+            LazyVGrid(
+                columns: [GridItem(.adaptive(minimum: 210, maximum: 300), spacing: 20)],
+                alignment: .leading,
+                spacing: 20
+            ) {
+                ForEach(visibleBooks) { book in
+                    gridBookLink(for: book)
+                }
+            }
+            .padding(20)
+        }
+        .accessibilityLabel(sectionTitle)
+    }
+
+    private func gridBookLink(for book: BookEntity) -> some View {
+        let bookExcerpts = excerpts(for: book)
+        return NavigationLink {
+            ReaderView(book: book)
+        } label: {
+            BookGridCard(book: book, excerptCount: bookExcerpts.count)
+        }
+        .buttonStyle(.plain)
+        .contextMenu {
+            ShareLink(
+                item: ExcerptTextExportFile.book(
+                    bookTitle: book.title,
+                    author: book.authorDisplay,
+                    excerpts: bookExcerpts
+                ),
+                preview: SharePreview(ExcerptTextExporter().bookExportFilename(bookTitle: book.title))
+            ) {
+                Label("Export Excerpts", systemImage: "square.and.arrow.up")
+            }
+            .disabled(bookExcerpts.isEmpty)
+
+            Button(role: .destructive) {
+                confirmArchive(book)
+            } label: {
+                Label("Delete Local Copy", systemImage: "trash")
             }
         }
     }
@@ -248,17 +304,20 @@ struct LibraryView: View {
     private func handleImportResult(_ result: Result<[URL], Error>) {
         do {
             guard let url = try result.get().first else { return }
-            importEPUB(from: url)
+            importDocument(from: url)
         } catch {
             importError = error.localizedDescription
         }
     }
 
-    private func importEPUB(from url: URL) {
+    private func importDocument(from url: URL) {
+        guard !isImporting else { return }
+        isImporting = true
         let knownFingerprints = Set(books.map(\.contentFingerprint))
         Task {
+            defer { isImporting = false }
             do {
-                let draft = try await buildImportDraft(from: url, knownFingerprints: knownFingerprints)
+                let draft = try await importPipeline.buildDraft(from: url, knownFingerprints: knownFingerprints)
                 try saveImportedBook(draft)
             } catch {
                 importError = error.localizedDescription
@@ -266,34 +325,8 @@ struct LibraryView: View {
         }
     }
 
-    private func buildImportDraft(from url: URL, knownFingerprints: Set<String>) async throws -> ImportedEPUBDraft {
-        try await Task.detached(priority: .userInitiated) {
-            let store = try AppFileStore()
-            return try await EPUBImportService(fileStore: store)
-                .importEPUB(from: url, knownFingerprints: knownFingerprints)
-        }.value
-    }
-
     private func saveImportedBook(_ draft: ImportedEPUBDraft) throws {
-        let book = BookEntity(
-            id: draft.id,
-            title: draft.title,
-            authorDisplay: draft.authorDisplay,
-            authorsJSON: draft.encodedAuthors(),
-            languageCode: draft.languageCode,
-            originalFileName: draft.originalFileName,
-            epubFileName: draft.epubFileName,
-            expandedDirectoryName: draft.expandedDirectoryName,
-            coverFileName: draft.coverFileName,
-            tableOfContentsJSON: draft.encodedTableOfContents(),
-            fileSizeBytes: draft.fileSizeBytes,
-            expandedSizeBytes: draft.preflight.expandedSizeBytes,
-            xhtmlSizeBytes: draft.preflight.xhtmlSizeBytes,
-            spineItemCount: draft.package.readingOrder.count,
-            estimatedDomNodeCount: draft.preflight.estimatedDomNodeCount,
-            imageCount: draft.preflight.imageCount,
-            contentFingerprint: draft.contentFingerprint
-        )
+        let book = importPipeline.makeBook(from: draft)
 
         do {
             modelContext.insert(book)
@@ -307,117 +340,31 @@ struct LibraryView: View {
     }
 
     private func archive(_ book: BookEntity) {
-        let operation = BookArchiveOperation(archivedAt: .now)
         let relatedExcerpts = excerpts.filter { $0.bookId == book.id }
-        let snapshot = BookArchiveSnapshot(book: book, excerpts: relatedExcerpts)
-        operation.markArchived(book: book, excerpts: relatedExcerpts)
-
-        do {
-            try modelContext.save()
-        } catch {
-            snapshot.restore()
-            try? modelContext.save()
-            archiveError = "ReaderFlow could not update the library. The local EPUB was not deleted."
-            return
-        }
-
         do {
             let store = try AppFileStore()
-            try store.removeBookFiles(bookId: book.id)
+            try LibraryArchiveService(modelContext: modelContext, fileStore: store)
+                .archive(book, excerpts: relatedExcerpts)
         } catch {
-            archiveError = "ReaderFlow archived this book, but could not remove all local files from this device."
-            return
-        }
-
-        operation.markFilesDeleted(book: book)
-        do {
-            try modelContext.save()
-        } catch {
-            archiveError = "ReaderFlow deleted the local files, but could not update the cleanup status."
+            archiveError = error.localizedDescription
         }
     }
 }
 
-private struct BookRow: View {
-    let book: BookEntity
-    let excerptCount: Int
-
+private struct ImportProgressView: View {
     var body: some View {
-        HStack(spacing: 12) {
-            BookCoverThumbnail(book: book)
-
-            VStack(alignment: .leading, spacing: 4) {
-                Text(book.title)
-                    .font(.headline)
-                    .lineLimit(2)
-                Text(book.authorDisplay)
-                    .font(.subheadline)
-                    .foregroundStyle(.secondary)
-                    .lineLimit(1)
-                ProgressView(value: book.readingProgress)
-                    .frame(maxWidth: 180)
-                HStack(spacing: 8) {
-                    Text("\(progressPercent)% read")
-                    if excerptCount > 0 {
-                        Text("·")
-                        Text("\(excerptCount) excerpt\(excerptCount == 1 ? "" : "s")")
-                    }
-                }
+        VStack(spacing: 12) {
+            ProgressView()
+            Text("Preparing your book…")
+                .font(.callout.weight(.medium))
+            Text("Large Word documents may take a moment.")
                 .font(.caption)
                 .foregroundStyle(.secondary)
-            }
         }
-        .padding(.vertical, 4)
-    }
-
-    private var progressPercent: Int {
-        Int(min(1, max(0, book.readingProgress)) * 100)
-    }
-}
-
-private struct BookCoverThumbnail: View {
-    let book: BookEntity
-
-    var body: some View {
-        ZStack {
-            RoundedRectangle(cornerRadius: 6)
-                .fill(.tint.opacity(0.18))
-
-            if let coverImage {
-                Image(uiImage: coverImage)
-                    .resizable()
-                    .scaledToFill()
-            } else {
-                Image(systemName: "book.closed")
-                    .foregroundStyle(.tint)
-            }
-        }
-        .frame(width: 48, height: 68)
-        .clipShape(RoundedRectangle(cornerRadius: 6))
-    }
-
-    private var coverImage: UIImage? {
-        guard let coverURL else {
-            return nil
-        }
-        return UIImage(contentsOfFile: coverURL.path)
-    }
-
-    private var coverURL: URL? {
-        guard let coverFileName = book.coverFileName,
-              let store = try? AppFileStore()
-        else {
-            return nil
-        }
-
-        let rootURL = store.booksURL
-            .appending(path: book.id.uuidString, directoryHint: .isDirectory)
-            .appending(path: book.expandedDirectoryName ?? "expanded", directoryHint: .isDirectory)
-        guard let candidate = EPUBResourceResolver.fileURL(forNormalizedResourcePath: coverFileName, rootURL: rootURL),
-              FileManager.default.fileExists(atPath: candidate.path)
-        else {
-            return nil
-        }
-        return candidate
+        .padding(22)
+        .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 16))
+        .shadow(radius: 12, y: 5)
+        .accessibilityElement(children: .combine)
+        .accessibilityLabel("Preparing your book")
     }
 }

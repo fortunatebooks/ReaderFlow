@@ -1,8 +1,8 @@
 # ReaderFlow Design Spec
 
-Status: Draft 2  
-Date: 2026-06-30  
-Platform: iOS 18+, iPhone first, iPad later if it falls out naturally
+Status: Beta candidate
+Date: 2026-07-11
+Platform: iOS and iPadOS 18+
 
 ## Product Summary
 
@@ -35,7 +35,7 @@ ReaderFlow lets a reader:
 - Fast EPUB import and opening.
 - Library view with covers, progress, recent books, and saved excerpts.
 - Good language coverage for reflowable EPUBs.
-- Light mode and dark mode.
+- Curated light and dark reading palettes with explicit text/background color choices.
 - Adjustable text size.
 - Reasonable font selection, with a path to custom font import later.
 - Saved excerpts with book, chapter, and best-available location metadata.
@@ -106,6 +106,7 @@ Nice-to-have:
 Supported in MVP:
 
 - DRM-free `.epub` files from Files/iCloud.
+- `.docx`, `.txt`, `.md`, `.html`, and `.htm` documents converted locally to EPUB 3.
 - Open in ReaderFlow from the iOS share sheet, if straightforward.
 
 Import behavior:
@@ -114,6 +115,7 @@ Import behavior:
 - Extract/store metadata: title, author, cover, language, table of contents if available.
 - Create a stable internal book ID.
 - Preserve the original file name as fallback metadata.
+- Keep document conversion entirely on-device; converted books then use the normal EPUB validation, deduplication, storage, and reading pipeline.
 
 Failure states:
 
@@ -419,7 +421,7 @@ MVP has one global set of reader preferences. Per-book preference overrides are 
 
 ### ReaderPreferences
 
-- theme
+- theme (system, paper, sepia, dusk, forest, dark, and true black)
 - fontFamily
 - textSize
 - lineSpacing

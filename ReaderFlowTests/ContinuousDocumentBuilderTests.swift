@@ -34,9 +34,12 @@ struct ContinuousDocumentBuilderTests {
         #expect(html.contains("<p>Text</p>"))
         #expect(!html.localizedCaseInsensitiveContains("<script>alert"))
         #expect(!html.localizedCaseInsensitiveContains("onclick"))
-        #expect(html.contains("window.__readerFlowBridgeToken"))
-        #expect(html.contains("window.__readerFlowBookId = \"44444444-4444-4444-4444-444444444444\""))
-        #expect(html.contains("window.__readerFlowBookFingerprint = \"fingerprint\""))
+        #expect(html.contains("data-readerflow-bridge-token="))
+        #expect(html.contains("data-readerflow-book-id=\"44444444-4444-4444-4444-444444444444\""))
+        #expect(html.contains("data-readerflow-book-fingerprint=\"fingerprint\""))
+        #expect(html.contains("script-src 'nonce-"))
+        #expect(!html.contains("script-src 'unsafe-inline'"))
+        #expect(html.contains("<script nonce="))
     }
 
     @Test func emitsReaderSettingsCSSVariables() {

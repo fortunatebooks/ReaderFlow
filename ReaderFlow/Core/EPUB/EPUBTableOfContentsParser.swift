@@ -13,7 +13,7 @@ struct EPUBTableOfContentsParser {
         package: EPUBPackageDocument
     ) throws -> [TableOfContentsEntry] {
         guard let navItem = package.manifest.first(where: { $0.properties.contains("nav") }) else {
-            return fallbackEntries(package: package)
+            return ncxEntries(expandedRootURL: expandedRootURL, package: package)
         }
         guard let navPath = package.resourceResolver.normalizedResourcePath(navItem.href),
               let navURL = EPUBResourceResolver.fileURL(forNormalizedResourcePath: navPath, rootURL: expandedRootURL),
@@ -36,6 +36,26 @@ struct EPUBTableOfContentsParser {
         return entries.isEmpty ? fallbackEntries(package: package) : entries
     }
 
+    private func ncxEntries(
+        expandedRootURL: URL,
+        package: EPUBPackageDocument
+    ) -> [TableOfContentsEntry] {
+        guard let ncxItem = package.manifest.first(where: {
+            $0.mediaType.lowercased() == "application/x-dtbncx+xml"
+        }), let path = package.resourceResolver.normalizedResourcePath(ncxItem.href),
+        let url = EPUBResourceResolver.fileURL(forNormalizedResourcePath: path, rootURL: expandedRootURL),
+        fileManager.fileExists(atPath: url.path)
+        else {
+            return fallbackEntries(package: package)
+        }
+        let entries = EPUBNCXParser().parse(
+            at: url,
+            ncxHref: ncxItem.href,
+            resolver: package.resourceResolver
+        )
+        return entries.isEmpty ? fallbackEntries(package: package) : entries
+    }
+
     private func tocList(in document: Document) throws -> Element? {
         let navs = try document.select("nav").array()
         guard let tocNav = navs.first(where: { nav in
@@ -55,7 +75,7 @@ struct EPUBTableOfContentsParser {
         resolver: EPUBResourceResolver
     ) throws -> [TableOfContentsEntry] {
         try list.children().array().compactMap { child in
-            guard try child.tagName().lowercased() == "li" else {
+            guard child.tagName().lowercased() == "li" else {
                 return nil
             }
             return try parseEntry(in: child, navHref: navHref, resolver: resolver)
@@ -78,8 +98,8 @@ struct EPUBTableOfContentsParser {
             return nil
         }
 
-        let childLists = try listItem.children().array().filter { child in
-            let tagName = ((try? child.tagName()) ?? "").lowercased()
+        let childLists = listItem.children().array().filter { child in
+            let tagName = child.tagName().lowercased()
             return tagName == "ol" || tagName == "ul"
         }
         let children = try childLists.flatMap { childList in

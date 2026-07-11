@@ -43,6 +43,7 @@ enum EPUBParserError: LocalizedError {
     case invalidXML(String)
     case missingRootfile
     case unsafeRootfilePath(String)
+    case metadataTooLarge(String)
 
     var errorDescription: String? {
         switch self {
@@ -58,6 +59,8 @@ enum EPUBParserError: LocalizedError {
             "ReaderFlow could not find an OPF rootfile in the EPUB container."
         case let .unsafeRootfilePath(path):
             "ReaderFlow rejected an unsafe OPF rootfile path: \(path)."
+        case let .metadataTooLarge(path):
+            "ReaderFlow rejected oversized EPUB metadata at \(path)."
         }
     }
 }
@@ -162,6 +165,9 @@ struct EPUBReadingOrderItem: Hashable {
 }
 
 struct EPUBPackageParser {
+    private let maximumContainerBytes = 1024 * 1024
+    private let maximumPackageBytes = 8 * 1024 * 1024
+
     func parseExpandedEPUB(at directoryURL: URL) throws -> EPUBPackageDocument {
         let containerURL = directoryURL
             .appendingPathComponent("META-INF")
@@ -169,6 +175,12 @@ struct EPUBPackageParser {
 
         guard FileManager.default.fileExists(atPath: containerURL.path) else {
             throw EPUBParserError.missingContainer
+        }
+        guard let containerSize = try? containerURL.resourceValues(forKeys: [.fileSizeKey]).fileSize else {
+            throw EPUBParserError.unreadableContainer
+        }
+        guard containerSize <= maximumContainerBytes else {
+            throw EPUBParserError.metadataTooLarge("META-INF/container.xml")
         }
 
         let containerData: Data
@@ -181,6 +193,12 @@ struct EPUBPackageParser {
         let container = try parseContainerXML(containerData)
         guard let packageURL = EPUBPath.url(forRelativePath: container.rootfilePath, relativeTo: directoryURL) else {
             throw EPUBParserError.unsafeRootfilePath(container.rootfilePath)
+        }
+        guard let packageSize = try? packageURL.resourceValues(forKeys: [.fileSizeKey]).fileSize else {
+            throw EPUBParserError.unreadablePackage(path: container.rootfilePath)
+        }
+        guard packageSize <= maximumPackageBytes else {
+            throw EPUBParserError.metadataTooLarge(container.rootfilePath)
         }
 
         let packageData: Data
@@ -224,9 +242,9 @@ struct EPUBPackageParser {
 
     private func parseXML(_ data: Data, delegate: XMLParserDelegate) throws {
         let parser = XMLParser(data: data)
+        parser.shouldResolveExternalEntities = false
         parser.delegate = delegate
         parser.shouldProcessNamespaces = true
-        parser.shouldResolveExternalEntities = false
 
         guard parser.parse() else {
             let message = parser.parserError?.localizedDescription ?? "Unknown parser error"
@@ -240,6 +258,8 @@ private enum EPUBPath {
         let trimmedPath = path.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmedPath.isEmpty,
               !trimmedPath.hasPrefix("/"),
+              !trimmedPath.contains("\\"),
+              !trimmedPath.contains("\u{0}"),
               URLComponents(string: trimmedPath)?.scheme == nil
         else {
             return nil

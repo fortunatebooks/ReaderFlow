@@ -340,6 +340,44 @@ struct ReaderWebAssetsTests {
         #expect(try harness.int("messages.filter(function(message) { return message.type === 'scrollStateChanged' && message.payload.running === false; }).length") == 1)
     }
 
+    @Test func delayedAnimationFrameCannotJumpAhead() throws {
+        let harness = try ReaderScriptHarness()
+
+        try harness.evaluate(
+            """
+            document.documentElement.scrollHeight = 100000;
+            document.body.scrollHeight = 100000;
+            window.ReaderFlow.setSpeed(25);
+            window.ReaderFlow.start();
+            runAnimationFrames(1, 16);
+            runAnimationFrames(1, 60000);
+            """
+        )
+
+        #expect(try harness.double("window.scrollY") <= 1.26)
+        #expect(try harness.bool("window.ReaderFlow.isRunning()"))
+    }
+
+    @Test func thirtyMinuteAutoscrollSimulationRemainsStable() throws {
+        let harness = try ReaderScriptHarness()
+
+        try harness.evaluate(
+            """
+            messages = [];
+            document.documentElement.scrollHeight = 100000;
+            document.body.scrollHeight = 100000;
+            window.ReaderFlow.setSpeed(25);
+            window.ReaderFlow.start();
+            runAnimationFrames(108000, 1000 / 60);
+            """
+        )
+
+        #expect(try harness.bool("window.ReaderFlow.isRunning()"))
+        #expect(try abs(harness.double("window.scrollY") - 44999.58) < 1)
+        #expect(try harness.int("messages.filter(function(message) { return message.type === 'progressChanged'; }).length") <= 1801)
+        #expect(try harness.int(manualPauseCountExpression) == 0)
+    }
+
     @Test func decodesReaderScrollStateMessage() throws {
         let json = #"{"running":false,"reason":"manualScroll"}"#
         let message = try JSONDecoder().decode(ReaderScrollStateMessage.self, from: Data(json.utf8))
@@ -452,7 +490,21 @@ private final class ReaderScriptHarness {
         }
       }
     }
-    function requestAnimationFrame(callback) {}
+    var animationFrameCallback = null;
+    function requestAnimationFrame(callback) {
+      animationFrameCallback = callback;
+    }
+    function runAnimationFrames(count, interval) {
+      for (var frame = 0; frame < count; frame += 1) {
+        if (!animationFrameCallback) {
+          break;
+        }
+        var callback = animationFrameCallback;
+        animationFrameCallback = null;
+        now += interval;
+        callback(now);
+      }
+    }
     function dispatchWindow(type, event) {
       if (listeners.window[type]) {
         listeners.window[type](event || {});
@@ -693,7 +745,7 @@ private enum ReaderScriptHarnessError: Error, CustomStringConvertible {
 
     var description: String {
         switch self {
-        case let .exception(message):
+        case .exception:
             "JavaScript exception: \\(message)"
         case .noContext:
             "Could not create JavaScript context."

@@ -3,6 +3,7 @@ import UniformTypeIdentifiers
 import WebKit
 
 final class ReaderResourceSchemeHandler: NSObject, WKURLSchemeHandler {
+    private let maximumResourceBytes = 64 * 1024 * 1024
     private let expectedBookId: UUID?
     private let bookResourceRootURL: URL?
     private let bundle: Bundle
@@ -31,7 +32,14 @@ final class ReaderResourceSchemeHandler: NSObject, WKURLSchemeHandler {
         }
 
         do {
-            let data = try Data(contentsOf: resourceURL)
+            let values = try resourceURL.resourceValues(forKeys: [.fileSizeKey, .isRegularFileKey])
+            guard values.isRegularFile == true else {
+                throw ReaderResourceError.notFound
+            }
+            guard let fileSize = values.fileSize, fileSize <= maximumResourceBytes else {
+                throw ReaderResourceError.tooLarge
+            }
+            let data = try Data(contentsOf: resourceURL, options: [.mappedIfSafe])
             let response = URLResponse(
                 url: url,
                 mimeType: mimeType(for: resourceURL),
@@ -112,11 +120,10 @@ final class ReaderResourceSchemeHandler: NSObject, WKURLSchemeHandler {
     }
 
     private func urlPathParts(_ url: URL) -> [String] {
-        ReaderResourcePath.parts(fromPercentEncodedPath: url.percentEncodedPath)
-    }
-
-    private func urlPathParts(_ percentEncodedPath: String) -> [String] {
-        ReaderResourcePath.parts(fromPercentEncodedPath: percentEncodedPath)
+        guard let components = URLComponents(url: url, resolvingAgainstBaseURL: false) else {
+            return []
+        }
+        return ReaderResourcePath.parts(fromPercentEncodedPath: components.percentEncodedPath)
     }
 
     private func mimeType(for url: URL) -> String {
@@ -192,11 +199,14 @@ enum ReaderResourcePath {
 
 enum ReaderResourceError: LocalizedError {
     case notFound
+    case tooLarge
 
     var errorDescription: String? {
         switch self {
         case .notFound:
             "Reader resource was not found."
+        case .tooLarge:
+            "Reader resource is too large to display safely."
         }
     }
 }

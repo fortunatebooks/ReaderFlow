@@ -6,6 +6,7 @@ struct BookExcerptsView: View {
     @Environment(\.dismiss) private var dismiss
     @Environment(\.modelContext) private var modelContext
     @Query(sort: \ExcerptEntity.createdAt, order: .reverse) private var excerpts: [ExcerptEntity]
+    @State private var deletionError: String?
     let book: BookEntity
     let onSelectExcerpt: ((ExcerptEntity) -> Void)?
 
@@ -30,8 +31,7 @@ struct BookExcerptsView: View {
                         excerptRow(excerpt)
                             .swipeActions {
                                 Button(role: .destructive) {
-                                    modelContext.delete(excerpt)
-                                    try? modelContext.save()
+                                    deleteExcerpt(excerpt)
                                 } label: {
                                     Label("Delete", systemImage: "trash")
                                 }
@@ -41,6 +41,11 @@ struct BookExcerptsView: View {
             }
         }
         .navigationTitle("Excerpts")
+        .alert("Excerpt Could Not Be Deleted", isPresented: deletionErrorPresentation) {
+            Button("OK") { deletionError = nil }
+        } message: {
+            Text(deletionError ?? "")
+        }
         .toolbar {
             ToolbarItem(placement: .topBarTrailing) {
                 ShareLink(
@@ -56,6 +61,27 @@ struct BookExcerptsView: View {
                 .disabled(bookExcerpts.isEmpty)
             }
         }
+    }
+
+    private func deleteExcerpt(_ excerpt: ExcerptEntity) {
+        modelContext.delete(excerpt)
+        do {
+            try modelContext.save()
+        } catch {
+            modelContext.rollback()
+            deletionError = error.localizedDescription
+        }
+    }
+
+    private var deletionErrorPresentation: Binding<Bool> {
+        Binding(
+            get: { deletionError != nil },
+            set: {
+                if !$0 {
+                    deletionError = nil
+                }
+            }
+        )
     }
 
     @ViewBuilder

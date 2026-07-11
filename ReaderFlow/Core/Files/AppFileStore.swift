@@ -102,6 +102,17 @@ struct AppFileStore {
         try fileManager.removeItem(at: url)
     }
 
+    func removeAllStagedImports(fileManager: FileManager = .default) throws {
+        guard fileManager.fileExists(atPath: stagingURL.path) else { return }
+        for url in try fileManager.contentsOfDirectory(
+            at: stagingURL,
+            includingPropertiesForKeys: nil,
+            options: [.skipsHiddenFiles]
+        ) {
+            try fileManager.removeItem(at: url)
+        }
+    }
+
     func writeExportFile(named fileName: String, contents: String, fileManager: FileManager = .default) throws -> URL {
         guard isSafeExportFileName(fileName) else {
             throw AppFileStoreError.unsafeExportFileName

@@ -1,5 +1,60 @@
-html,
-body {
+@font-face {
+  font-family: "ReaderFlow Atkinson Hyperlegible";
+  src: url("readerflow://app/fonts/AtkinsonHyperlegible/AtkinsonHyperlegible-Regular.otf") format("opentype");
+  font-weight: 400;
+  font-style: normal;
+  font-display: swap;
+}
+@font-face {
+  font-family: "ReaderFlow Atkinson Hyperlegible";
+  src: url("readerflow://app/fonts/AtkinsonHyperlegible/AtkinsonHyperlegible-Italic.otf") format("opentype");
+  font-weight: 400;
+  font-style: italic;
+  font-display: swap;
+}
+@font-face {
+  font-family: "ReaderFlow Atkinson Hyperlegible";
+  src: url("readerflow://app/fonts/AtkinsonHyperlegible/AtkinsonHyperlegible-Bold.otf") format("opentype");
+  font-weight: 700;
+  font-style: normal;
+  font-display: swap;
+}
+@font-face {
+  font-family: "ReaderFlow Atkinson Hyperlegible";
+  src: url("readerflow://app/fonts/AtkinsonHyperlegible/AtkinsonHyperlegible-BoldItalic.otf") format("opentype");
+  font-weight: 700;
+  font-style: italic;
+  font-display: swap;
+}
+@font-face {
+  font-family: "ReaderFlow Literata";
+  src: url("readerflow://app/fonts/Literata/Literata.ttf") format("truetype");
+  font-weight: 200 900;
+  font-style: normal;
+  font-display: swap;
+}
+@font-face {
+  font-family: "ReaderFlow Literata";
+  src: url("readerflow://app/fonts/Literata/Literata-Italic.ttf") format("truetype");
+  font-weight: 200 900;
+  font-style: italic;
+  font-display: swap;
+}
+@font-face {
+  font-family: "ReaderFlow Source Serif 4";
+  src: url("readerflow://app/fonts/SourceSerif4/SourceSerif4Variable-Roman.ttf") format("truetype");
+  font-weight: 200 900;
+  font-style: normal;
+  font-display: swap;
+}
+@font-face {
+  font-family: "ReaderFlow Source Serif 4";
+  src: url("readerflow://app/fonts/SourceSerif4/SourceSerif4Variable-Italic.ttf") format("truetype");
+  font-weight: 200 900;
+  font-style: italic;
+  font-display: swap;
+}
+html, body {
   margin: 0;
   padding: 0;
   background: var(--rf-bg, #fbfaf7);
@@ -8,21 +63,35 @@ body {
   font-size: var(--rf-text-size, 18px);
   line-height: var(--rf-line-height, 1.55);
 }
-
 body {
   padding: 18vh var(--rf-horizontal-padding, 22px) 32vh;
 }
-
 main {
   max-width: 42rem;
   margin: 0 auto;
 }
-
+h1 {
+  font-size: 1.45rem;
+  line-height: 1.2;
+  margin: 0 0 1.5rem;
+}
 p {
   margin: 0 0 1.05rem;
 }
-
 .rf-highlight {
   background: var(--rf-selection, rgba(255, 214, 94, 0.58));
   border-radius: 3px;
+}
+.rf-highlight-pulse {
+  animation: readerflow-highlight-pulse 1.25s ease-out;
+  outline: 2px solid rgba(255, 184, 28, 0.92);
+  outline-offset: 2px;
+}
+@keyframes readerflow-highlight-pulse {
+  0% { box-shadow: 0 0 0 0 rgba(255, 184, 28, 0.65); }
+  100% { box-shadow: 0 0 0 12px rgba(255, 184, 28, 0); }
+}
+@media (prefers-reduced-motion: reduce) {
+  html { scroll-behavior: auto !important; }
+  .rf-highlight-pulse { animation: none !important; }
 }
