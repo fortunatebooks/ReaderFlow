@@ -44,11 +44,8 @@ extension EPUBContentLoader {
         bookId: UUID,
         chapterID: String
     ) -> String {
-        guard let links = try? document.select("link[href]").array() else {
-            return ""
-        }
-
-        return links.compactMap { element -> String? in
+        let links = (try? document.select("link[href]").array()) ?? []
+        let linkedStyles = links.compactMap { element -> String? in
             guard let rel = try? element.attr("rel").lowercased(),
                   let href = try? element.attr("href")
             else {
@@ -80,7 +77,35 @@ extension EPUBContentLoader {
             </style>
             """
         }
-        .joined(separator: "\n")
+
+        let inlineStyles = ((try? document.select("head style").array()) ?? []).compactMap { element -> String? in
+            guard let css = try? element.html(),
+                  !css.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+            else {
+                return nil
+            }
+            let rewritten = rewriteCSSURLs(
+                css,
+                baseHref: baseHref,
+                resolver: resolver,
+                bookId: bookId
+            )
+            let media = (try? element.attr("media").trimmingCharacters(in: .whitespacesAndNewlines)) ?? ""
+            let scopedCSS = wrapCSSForMediaIfNeeded(
+                scopeAuthorCSS(rewritten, chapterID: chapterID),
+                media: media
+            )
+            guard !scopedCSS.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
+                return nil
+            }
+            return """
+            <style data-readerflow-author-style="inline">
+            \(scopedCSS.escapedForStyleElement)
+            </style>
+            """
+        }
+
+        return (linkedStyles + inlineStyles).joined(separator: "\n")
     }
 
     func rewriteURLAttribute(

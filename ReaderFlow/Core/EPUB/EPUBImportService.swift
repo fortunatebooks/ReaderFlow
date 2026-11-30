@@ -25,6 +25,7 @@ struct EPUBImportService {
     func importEPUB(
         from sourceURL: URL,
         knownFingerprints: Set<String>,
+        archivedBookIDsByFingerprint: [String: UUID] = [:],
         originalFileName: String? = nil
     ) async throws -> ImportedEPUBDraft {
         let didStartAccessing = sourceURL.startAccessingSecurityScopedResource()
@@ -35,7 +36,6 @@ struct EPUBImportService {
         }
 
         let importId = UUID()
-        let bookId = UUID()
         do {
             let sourceSize = try fileSize(at: sourceURL)
             guard sourceSize <= preflightLimits.maximumCompressedSizeBytes else {
@@ -45,9 +45,10 @@ struct EPUBImportService {
             let copiedURL = try fileStore.copyEPUBToStaging(from: sourceURL, importId: importId)
             let fingerprint = try sha256HexDigest(for: copiedURL)
 
-            guard !knownFingerprints.contains(fingerprint) else {
-                throw EPUBImportError.duplicateImport
-            }
+            let destination = try EPUBImportLibrarySnapshot(
+                activeFingerprints: knownFingerprints,
+                archivedBookIDsByFingerprint: archivedBookIDsByFingerprint
+            ).destination(for: fingerprint)
 
             let preflight = try await archiveExpander.preflightArchive(at: copiedURL)
             guard preflightLimits.allows(preflight) else {
@@ -71,15 +72,25 @@ struct EPUBImportService {
             guard package.readingOrder.count <= preflightLimits.maximumSpineItemCount else {
                 throw EPUBImportError.tooLarge
             }
+            guard hasReadableSpineResource(in: package, expandedRootURL: expandedArchive.rootURL) else {
+                throw EPUBImportReadabilityError.missingReadableContent
+            }
             let tableOfContents = (try? tableOfContentsParser.parseTableOfContents(
                 expandedRootURL: expandedArchive.rootURL,
                 package: package
             )) ?? []
 
-            _ = try fileStore.promoteStagedBook(importId: importId, bookId: bookId)
+            // A previous archive attempt may have persisted the archived state but
+            // failed while deleting its directory. The replacement is fully
+            // validated before we remove that stale copy.
+            if destination.restoresArchivedBook {
+                try fileStore.removeBookFiles(bookId: destination.bookID)
+            }
+            _ = try fileStore.promoteStagedBook(importId: importId, bookId: destination.bookID)
 
             return ImportedEPUBDraft(
-                id: bookId,
+                id: destination.bookID,
+                restoresArchivedBook: destination.restoresArchivedBook,
                 title: package.metadata.title ?? sourceURL.deletingPathExtension().lastPathComponent,
                 authorDisplay: package.metadata.creators.first ?? "Unknown Author",
                 authors: package.metadata.creators.map { AuthorPayload(name: $0) },
@@ -103,6 +114,28 @@ struct EPUBImportService {
     private func fileSize(at url: URL) throws -> Int64 {
         let values = try url.resourceValues(forKeys: [.fileSizeKey])
         return Int64(values.fileSize ?? 0)
+    }
+
+    private func hasReadableSpineResource(
+        in package: EPUBPackageDocument,
+        expandedRootURL: URL
+    ) -> Bool {
+        for item in package.readingOrder where item.linear && isHTML(item.mediaType) {
+            guard let normalizedPath = package.resourceResolver.normalizedResourcePath(item.href),
+                  let resourceURL = EPUBResourceResolver.fileURL(
+                      forNormalizedResourcePath: normalizedPath,
+                      rootURL: expandedRootURL
+                  ),
+                  let values = try? resourceURL.resourceValues(forKeys: [.isRegularFileKey, .fileSizeKey]),
+                  values.isRegularFile == true,
+                  let fileSize = values.fileSize,
+                  fileSize > 0
+            else {
+                continue
+            }
+            return true
+        }
+        return false
     }
 
     private func sha256HexDigest(for url: URL) throws -> String {
@@ -150,12 +183,46 @@ struct EPUBImportService {
         let lowercased = mediaType.lowercased()
         return lowercased.hasPrefix("image/") && lowercased != "image/svg+xml"
     }
+
+    private func isHTML(_ mediaType: String) -> Bool {
+        let lowercased = mediaType.lowercased()
+        return lowercased == "application/xhtml+xml" || lowercased == "text/html"
+    }
+}
+
+struct EPUBImportLibrarySnapshot: Sendable {
+    var activeFingerprints: Set<String>
+    var archivedBookIDsByFingerprint: [String: UUID]
+
+    func destination(for fingerprint: String) throws -> EPUBImportDestination {
+        guard !activeFingerprints.contains(fingerprint) else {
+            throw EPUBImportError.duplicateImport
+        }
+        if let archivedBookID = archivedBookIDsByFingerprint[fingerprint] {
+            return EPUBImportDestination(bookID: archivedBookID, restoresArchivedBook: true)
+        }
+        return EPUBImportDestination(bookID: UUID(), restoresArchivedBook: false)
+    }
+}
+
+struct EPUBImportDestination: Equatable, Sendable {
+    var bookID: UUID
+    var restoresArchivedBook: Bool
+}
+
+enum EPUBImportReadabilityError: LocalizedError {
+    case missingReadableContent
+
+    var errorDescription: String? {
+        "ReaderFlow could not find a readable chapter in this EPUB."
+    }
 }
 
 /// The draft is assembled off the main actor and transferred once into SwiftData.
 /// Its members are value snapshots or immutable parser results during that transfer.
 struct ImportedEPUBDraft: @unchecked Sendable {
     var id: UUID
+    var restoresArchivedBook: Bool
     var title: String
     var authorDisplay: String
     var authors: [AuthorPayload]

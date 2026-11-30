@@ -5,10 +5,15 @@ struct AboutPrivacyView: View {
         List {
             Section {
                 VStack(spacing: 10) {
-                    Image(systemName: "text.book.closed.fill")
-                        .font(.system(size: 44))
-                        .foregroundStyle(.tint)
-                    Text("ReaderFlow")
+                    ZStack {
+                        RoundedRectangle(cornerRadius: 14, style: .continuous)
+                            .fill(.tint)
+                        Image(systemName: "book.pages.fill")
+                            .font(.system(size: 30, weight: .medium))
+                            .foregroundStyle(.white)
+                    }
+                    .frame(width: 68, height: 68)
+                    Text("Storyshift")
                         .font(.title.bold())
                     Text(versionDescription)
                         .font(.footnote)
@@ -20,9 +25,9 @@ struct AboutPrivacyView: View {
             }
 
             Section("Privacy") {
-                Label("Books and converted documents stay on this device.", systemImage: "book.closed")
+                Label("Imported books and converted documents stay on this device.", systemImage: "book.closed")
                 Label("Excerpts and reading progress stay on this device.", systemImage: "text.quote")
-                Label("ReaderFlow has no account, analytics, advertising, or cloud upload service.", systemImage: "lock.shield")
+                Label("This version has no account, analytics, or advertising.", systemImage: "lock.shield")
                 Text("Sharing or exporting a file happens only when you choose a destination in the system share sheet.")
                     .foregroundStyle(.secondary)
             }

@@ -68,6 +68,19 @@ struct ReaderAppearanceTests {
         #expect(css.contains("animation: none !important"))
     }
 
+    @Test func readerSpeedLevelsRoundTripAndStayWithinBounds() {
+        let speeds = ReaderSpeedScale.levelRange.map(ReaderSpeedScale.speed(for:))
+
+        #expect(speeds == speeds.sorted())
+        #expect(speeds.first == ReaderSpeedScale.minimumSpeed)
+        #expect(speeds.last == ReaderSpeedScale.maximumSpeed)
+        for level in ReaderSpeedScale.levelRange {
+            #expect(ReaderSpeedScale.level(for: ReaderSpeedScale.speed(for: level)) == level)
+        }
+        #expect(ReaderSpeedScale.level(for: -.infinity) == ReaderSpeedScale.defaultLevel)
+        #expect(ReaderSpeedScale.level(for: .infinity) == ReaderSpeedScale.defaultLevel)
+    }
+
     private func colorPairs(in css: String) -> [(foreground: RGB, background: RGB)] {
         var background: RGB?
         var pairs: [(RGB, RGB)] = []

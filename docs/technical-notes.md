@@ -15,6 +15,12 @@
 - User-triggered SwiftData writes surface recoverable errors rather than failing silently. Routine reading-position writes are isolated through `ReadingProgressStore`; failures are reported in the reader without discarding the in-memory position.
 - Reader HTML uses packaged, parity-tested CSS and JavaScript with a per-document Content Security Policy nonce. Imported markup and styles are DOM-sanitized, resource requests stay inside validated publication roots, and the web view uses a nonpersistent data store.
 - Publication preflight and conversion enforce entry, expansion, image, chapter, text, and estimated-DOM budgets. Locally generated EPUBs are deterministic for identical inputs.
+- Continuous reading follows the host-neutral [Flow behavior v1](flow-behavior-v1.md) contract. The WebKit bridge and EPUB locators remain ReaderFlow-specific so a future rich-text editor integration can share behavior without inheriting reader internals.
+
+## Verification Status
+
+- The 2026-08-10 review intentionally used source inspection and lightweight syntax/asset validation only. It did not build the app or run unit, UI, simulator, or performance tests because the machine was under memory pressure.
+- The simulator/build figures above describe the earlier verified baseline, not the current working tree. Re-run the universal verification pass before an external beta.
 
 ## Human-Gated Items
 

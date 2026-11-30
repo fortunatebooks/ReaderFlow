@@ -1,0 +1,7 @@
+{
+  "schemaVersion": 1,
+  "manifests": [
+    "last-light/storypack.json",
+    "borrowed-rain/storypack.json"
+  ]
+}

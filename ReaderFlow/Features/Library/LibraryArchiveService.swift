@@ -48,13 +48,13 @@ enum LibraryArchiveError: LocalizedError {
     var errorDescription: String? {
         switch self {
         case .metadataUpdateFailed:
-            "ReaderFlow could not update the library. The local EPUB was not deleted."
+            "Storyshift could not update the library. The local EPUB was not deleted."
         case let .restoreFailed(detail):
-            "ReaderFlow could not update or restore the library. Restart the app before trying again. \(detail)"
+            "Storyshift could not update or restore the library. Restart the app before trying again. \(detail)"
         case .fileRemovalFailed:
-            "ReaderFlow archived this book, but could not remove all local files from this device."
+            "Storyshift archived this book, but could not remove all local files from this device."
         case .cleanupStatusFailed:
-            "ReaderFlow deleted the local files, but could not update the cleanup status."
+            "Storyshift deleted the local files, but could not update the cleanup status."
         }
     }
 }

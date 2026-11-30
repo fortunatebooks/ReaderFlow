@@ -10,6 +10,8 @@
         let modelContext: ModelContext
 
         func seed() throws {
+            try resetReaderSettings()
+
             let books = try modelContext.fetch(FetchDescriptor<BookEntity>())
             let book: BookEntity
             if let existing = books.first(where: { $0.id == Self.bookID }) {
@@ -18,6 +20,10 @@
                 book.archivedAt = nil
                 book.deletedFileAt = nil
                 book.importStatus = BookImportStatus.imported.rawValue
+                book.lastOpenedAt = nil
+                book.lastOpenedSortKey = nil
+                book.readingProgress = 0
+                book.lastLocatorJSON = nil
             } else {
                 book = try BookEntity(
                     id: Self.bookID,
@@ -42,6 +48,7 @@
             let excerpts = try modelContext.fetch(FetchDescriptor<ExcerptEntity>())
             if let excerpt = excerpts.first(where: { $0.id == Self.excerptID }) {
                 excerpt.sourceBookAvailable = true
+                excerpt.copiedToClipboard = false
             } else {
                 modelContext.insert(ExcerptEntity(
                     id: Self.excerptID,
@@ -58,6 +65,28 @@
 
             try writeExpandedBook()
             try modelContext.save()
+        }
+
+        private func resetReaderSettings() throws {
+            let storedSettings = try modelContext.fetch(FetchDescriptor<ReaderSettingsEntity>())
+            let settings: ReaderSettingsEntity
+            if let existing = storedSettings.first {
+                settings = existing
+            } else {
+                settings = ReaderSettingsEntity()
+                modelContext.insert(settings)
+            }
+
+            settings.theme = ReaderTheme.system.rawValue
+            settings.fontFamily = ReaderFontFamily.systemSerif.rawValue
+            settings.textSize = 18
+            settings.lineHeight = 1.55
+            settings.marginScale = 1
+            settings.autoscrollSpeed = 25
+            settings.autoCopyHighlights = false
+            settings.hapticsEnabled = true
+            settings.exportDetailLevel = ExportDetailLevel.detailed.rawValue
+            settings.schemaVersion = 1
         }
 
         private func writeExpandedBook() throws {

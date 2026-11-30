@@ -10,18 +10,21 @@ struct ReaderDocumentLoader {
         settings: ReaderDocumentSettings,
         bridgeToken: String
     ) async throws -> String {
-        try await Task.detached(priority: .userInitiated) {
+        let loadTask = Task.detached(priority: .userInitiated) {
+            try Task.checkCancellation()
             let package = try EPUBPackageParser().parseExpandedEPUB(at: expandedRootURL)
+            try Task.checkCancellation()
             let chapters = try EPUBContentLoader().loadChapters(
                 expandedRootURL: expandedRootURL,
                 package: package,
                 bookId: bookId
             )
+            try Task.checkCancellation()
             guard !chapters.isEmpty else {
                 throw ReaderDocumentLoadError.emptyReadingOrder
             }
 
-            return ContinuousDocumentBuilder(
+            let document = ContinuousDocumentBuilder(
                 sanitizer: EPUBContentSanitizer(),
                 resolver: package.resourceResolver
             ).buildDocument(
@@ -33,7 +36,13 @@ struct ReaderDocumentLoader {
                 bookFingerprint: contentFingerprint,
                 languageCode: languageCode
             )
-        }.value
+            try Task.checkCancellation()
+            return document
+        }
+        return try await withTaskCancellationHandler(
+            operation: { try await loadTask.value },
+            onCancel: { loadTask.cancel() }
+        )
     }
 }
 

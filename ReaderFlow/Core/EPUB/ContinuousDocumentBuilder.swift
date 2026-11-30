@@ -88,7 +88,7 @@ struct ContinuousDocumentChapter: Hashable {
     var bodyHTML: String
 }
 
-struct ReaderDocumentSettings: Hashable {
+struct ReaderDocumentSettings: Hashable, Sendable {
     var textSize: Double
     var lineHeight: Double
     var marginScale: Double

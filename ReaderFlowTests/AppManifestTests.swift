@@ -30,6 +30,8 @@ struct AppManifestTests {
         let info = try #require(Bundle.main.infoDictionary)
         #expect(info["ITSAppUsesNonExemptEncryption"] as? Bool == false)
         #expect(info["UIApplicationSupportsIndirectInputEvents"] as? Bool == true)
+        let launchScreen = try #require(info["UILaunchScreen"] as? [String: Any])
+        #expect(launchScreen["UIColorName"] as? String == "LaunchBackground")
         let privacyURL = try #require(Bundle.main.url(forResource: "PrivacyInfo", withExtension: "xcprivacy"))
         let privacyData = try Data(contentsOf: privacyURL)
         let privacy = try #require(PropertyListSerialization.propertyList(from: privacyData, format: nil) as? [String: Any])

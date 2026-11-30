@@ -57,6 +57,7 @@
 html, body {
   margin: 0;
   padding: 0;
+  min-height: 100%;
   background: var(--rf-bg, #fbfaf7);
   color: var(--rf-text, #171717);
   font-family: var(--rf-font-family, ui-serif, Georgia, serif);
@@ -64,11 +65,34 @@ html, body {
   line-height: var(--rf-line-height, 1.55);
 }
 body {
-  padding: 18vh var(--rf-horizontal-padding, 22px) 32vh;
+  box-sizing: border-box;
+  padding:
+    clamp(36px, 7vh, 72px)
+    max(var(--rf-horizontal-padding, 22px), env(safe-area-inset-right))
+    clamp(156px, 22vh, 220px)
+    max(var(--rf-horizontal-padding, 22px), env(safe-area-inset-left));
+  overflow-wrap: break-word;
+  text-rendering: optimizeLegibility;
+  -webkit-font-smoothing: antialiased;
 }
 main {
   max-width: 42rem;
   margin: 0 auto;
+}
+img, video, svg {
+  max-width: 100%;
+  height: auto;
+}
+table {
+  display: block;
+  max-width: 100%;
+  overflow-x: auto;
+  -webkit-overflow-scrolling: touch;
+}
+pre {
+  max-width: 100%;
+  overflow-x: auto;
+  white-space: pre-wrap;
 }
 h1 {
   font-size: 1.45rem;
@@ -81,6 +105,30 @@ p {
 .rf-highlight {
   background: var(--rf-selection, rgba(255, 214, 94, 0.58));
   border-radius: 3px;
+}
+
+/* Reader preferences own the reading canvas. Publisher structure, emphasis,
+   spacing, headings, and media remain intact, but a fixed author palette or
+   font cannot make a chosen dark theme unreadable. The #book + chapter
+   selector intentionally outranks the scoped author rules. */
+#book > [id^="rf-spine-"] {
+  background-color: transparent !important;
+  color: var(--rf-text, #171717) !important;
+  font-family: var(--rf-font-family, ui-serif, Georgia, serif) !important;
+  font-size: var(--rf-text-size, 18px) !important;
+  line-height: var(--rf-line-height, 1.55) !important;
+}
+#book > [id^="rf-spine-"] *:not(mark):not(code):not(pre):not(kbd):not(samp) {
+  background-color: transparent !important;
+  color: inherit !important;
+  font-family: inherit !important;
+}
+#book > [id^="rf-spine-"] :is(p, li, blockquote, dd, dt) {
+  line-height: inherit !important;
+}
+#book > [id^="rf-spine-"] .rf-highlight {
+  background: var(--rf-selection, rgba(255, 214, 94, 0.58)) !important;
+  color: inherit !important;
 }
 .rf-highlight-pulse {
   animation: readerflow-highlight-pulse 1.25s ease-out;

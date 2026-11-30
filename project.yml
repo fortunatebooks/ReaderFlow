@@ -6,10 +6,12 @@ options:
   createIntermediateGroups: true
 settings:
   base:
+    CODE_SIGN_STYLE: Automatic
     SWIFT_VERSION: "6.0"
     IPHONEOS_DEPLOYMENT_TARGET: "18.0"
     MARKETING_VERSION: "0.1.0"
     CURRENT_PROJECT_VERSION: "1"
+    DEVELOPMENT_TEAM: L92G53FT4V
 packages:
   Readium:
     url: https://github.com/readium/swift-toolkit.git
@@ -32,6 +34,9 @@ targets:
       - path: ReaderFlow/Resources/Assets.xcassets
         buildPhase: resources
       - path: ReaderFlow/Resources/ReaderWeb
+        buildPhase: resources
+        type: folder
+      - path: ReaderFlow/Resources/StoryCatalog
         buildPhase: resources
         type: folder
       - path: ReaderFlow/Resources/Fonts

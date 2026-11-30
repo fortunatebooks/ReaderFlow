@@ -44,10 +44,10 @@ struct EPUBArchiveExpander {
         }
         var normalizedPaths: Set<String> = []
         for entry in entries {
-            guard Self.isSafeArchivePath(entry.path) else {
+            guard let canonicalPath = Self.canonicalArchivePathKey(entry.path) else {
                 throw EPUBArchiveExpansionError.unsafeEntryPath(entry.path)
             }
-            guard normalizedPaths.insert(entry.path.lowercased()).inserted else {
+            guard normalizedPaths.insert(canonicalPath).inserted else {
                 throw EPUBArchiveExpansionError.duplicateEntryPath(entry.path)
             }
 
@@ -96,10 +96,10 @@ struct EPUBArchiveExpander {
         }
         var normalizedPaths: Set<String> = []
         for entry in entries {
-            guard Self.isSafeArchivePath(entry.path) else {
+            guard let canonicalPath = Self.canonicalArchivePathKey(entry.path) else {
                 throw EPUBArchiveExpansionError.unsafeEntryPath(entry.path)
             }
-            guard normalizedPaths.insert(entry.path.lowercased()).inserted else {
+            guard normalizedPaths.insert(canonicalPath).inserted else {
                 throw EPUBArchiveExpansionError.duplicateEntryPath(entry.path)
             }
             guard Int64(clamping: entry.uncompressedSize) <= maximumSingleEntryBytes else {
@@ -109,19 +109,21 @@ struct EPUBArchiveExpander {
     }
 
     static func isSafeArchivePath(_ path: String) -> Bool {
-        guard !path.isEmpty,
-              let decoded = path.removingPercentEncoding,
-              !decoded.hasPrefix("/"),
-              !decoded.contains("\\"),
-              !decoded.contains("\u{0}")
-        else {
-            return false
+        decodedArchivePathComponents(path) != nil
+    }
+
+    static func canonicalArchivePathKey(_ path: String) -> String? {
+        guard let components = decodedArchivePathComponents(path) else {
+            return nil
         }
 
-        let components = decoded.split(separator: "/", omittingEmptySubsequences: false)
-        return !components.contains { component in
-            component == ".." || component == "."
-        }
+        let locale = Locale(identifier: "en_US_POSIX")
+        return components
+            .map {
+                $0.precomposedStringWithCanonicalMapping
+                    .folding(options: [.caseInsensitive], locale: locale)
+            }
+            .joined(separator: "/")
     }
 
     static func isRightsManagementPath(_ path: String) -> Bool {
@@ -131,6 +133,44 @@ struct EPUBArchiveExpander {
         return normalized == "meta-inf/rights.xml" ||
             normalized == "meta-inf/license.lcpl" ||
             normalized == "meta-inf/license.status"
+    }
+
+    private static func decodedArchivePathComponents(_ path: String) -> [String]? {
+        guard !path.isEmpty,
+              !path.hasPrefix("/"),
+              !path.contains("\\"),
+              !path.contains("\u{0}")
+        else {
+            return nil
+        }
+
+        var encodedComponents = path.split(separator: "/", omittingEmptySubsequences: false).map(String.init)
+        if encodedComponents.last?.isEmpty == true {
+            // A single trailing slash is the conventional spelling for an explicit ZIP directory.
+            encodedComponents.removeLast()
+        }
+        guard !encodedComponents.isEmpty,
+              !encodedComponents.contains(where: \.isEmpty)
+        else {
+            return nil
+        }
+
+        var decodedComponents: [String] = []
+        decodedComponents.reserveCapacity(encodedComponents.count)
+        for encodedComponent in encodedComponents {
+            guard let component = encodedComponent.removingPercentEncoding,
+                  !component.isEmpty,
+                  component != ".",
+                  component != "..",
+                  !component.contains("/"),
+                  !component.contains("\\"),
+                  !component.contains("\u{0}")
+            else {
+                return nil
+            }
+            decodedComponents.append(component)
+        }
+        return decodedComponents
     }
 
     private func removeIgnoredMetadata(from rootURL: URL) throws {

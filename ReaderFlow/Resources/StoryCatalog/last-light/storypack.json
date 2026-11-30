@@ -1,0 +1,210 @@
+{
+  "schemaVersion": 1,
+  "storyId": "last-light",
+  "editionId": "last-light-en",
+  "contentRevision": "demo-1",
+  "title": "The Last Light",
+  "author": "Storyshift",
+  "language": "en",
+  "blurb": "A lighthouse keeper receives a warning from a ship that sank forty years ago.",
+  "coverPath": "cover.jpg",
+  "tags": {
+    "genres": [
+      "mystery"
+    ]
+  },
+  "ebook": {
+    "access": "free",
+    "epubPath": "book.epub"
+  },
+  "video": {
+    "access": "free",
+    "trailers": [
+      {
+        "itemId": "trailer",
+        "title": "A signal at midnight",
+        "videoPath": "trailer.mp4",
+        "posterPath": "trailer.jpg",
+        "captionsPath": "trailer.vtt",
+        "durationSec": 5.625,
+        "handoff": {
+          "epubHref": "chapter1.xhtml",
+          "anchorId": "ch1-p1",
+          "label": "Start Chapter 1",
+          "audioItemId": "ch1",
+          "audioStartSec": 0
+        }
+      }
+    ],
+    "episodes": [
+      {
+        "itemId": "ep1",
+        "title": "Three flashes",
+        "videoPath": "ep1.mp4",
+        "posterPath": "ep1.jpg",
+        "captionsPath": "ep1.vtt",
+        "durationSec": 6.269,
+        "handoff": {
+          "epubHref": "chapter1.xhtml",
+          "anchorId": "ch1-p1",
+          "label": "Start Chapter 1",
+          "audioItemId": "ch1",
+          "audioStartSec": 0
+        },
+        "episodeNumber": 1
+      },
+      {
+        "itemId": "ep2",
+        "title": "The west stair",
+        "videoPath": "ep2.mp4",
+        "posterPath": "ep2.jpg",
+        "captionsPath": "ep2.vtt",
+        "durationSec": 5.923,
+        "handoff": {
+          "epubHref": "chapter2.xhtml",
+          "anchorId": "ch2-p1",
+          "label": "Start Chapter 2",
+          "audioItemId": "ch2",
+          "audioStartSec": 0
+        },
+        "episodeNumber": 2
+      }
+    ]
+  },
+  "audiobook": {
+    "access": "free",
+    "aiGenerated": true,
+    "chapters": [
+      {
+        "itemId": "ch1",
+        "chapterNumber": 1,
+        "title": "A light in the fog",
+        "epubHref": "chapter1.xhtml",
+        "audioPath": "ch1.mp3",
+        "durationSec": 74.974,
+        "visualCues": [
+          {
+            "startSec": 0,
+            "endSec": 74.974,
+            "imagePath": "cover.jpg"
+          }
+        ]
+      },
+      {
+        "itemId": "ch2",
+        "chapterNumber": 2,
+        "title": "The west stair",
+        "epubHref": "chapter2.xhtml",
+        "audioPath": "ch2.mp3",
+        "durationSec": 78.816,
+        "visualCues": [
+          {
+            "startSec": 0,
+            "endSec": 78.816,
+            "imagePath": "cover.jpg"
+          }
+        ]
+      }
+    ]
+  },
+  "syncAnchors": [
+    {
+      "anchorId": "ch1-p1",
+      "epubHref": "chapter1.xhtml",
+      "audioItemId": "ch1",
+      "audioStartSec": 0,
+      "audioEndSec": 9.002
+    },
+    {
+      "anchorId": "ch1-p2",
+      "epubHref": "chapter1.xhtml",
+      "audioItemId": "ch1",
+      "audioStartSec": 9.002,
+      "audioEndSec": 22.549
+    },
+    {
+      "anchorId": "ch1-p3",
+      "epubHref": "chapter1.xhtml",
+      "audioItemId": "ch1",
+      "audioStartSec": 22.549,
+      "audioEndSec": 33.637
+    },
+    {
+      "anchorId": "ch1-p4",
+      "epubHref": "chapter1.xhtml",
+      "audioItemId": "ch1",
+      "audioStartSec": 33.637,
+      "audioEndSec": 42.23
+    },
+    {
+      "anchorId": "ch1-p5",
+      "epubHref": "chapter1.xhtml",
+      "audioItemId": "ch1",
+      "audioStartSec": 42.23,
+      "audioEndSec": 54.135
+    },
+    {
+      "anchorId": "ch1-p6",
+      "epubHref": "chapter1.xhtml",
+      "audioItemId": "ch1",
+      "audioStartSec": 54.135,
+      "audioEndSec": 66.488
+    },
+    {
+      "anchorId": "ch1-p7",
+      "epubHref": "chapter1.xhtml",
+      "audioItemId": "ch1",
+      "audioStartSec": 66.488,
+      "audioEndSec": 74.973
+    },
+    {
+      "anchorId": "ch2-p1",
+      "epubHref": "chapter2.xhtml",
+      "audioItemId": "ch2",
+      "audioStartSec": 0,
+      "audioEndSec": 9.296
+    },
+    {
+      "anchorId": "ch2-p2",
+      "epubHref": "chapter2.xhtml",
+      "audioItemId": "ch2",
+      "audioStartSec": 9.296,
+      "audioEndSec": 21.301
+    },
+    {
+      "anchorId": "ch2-p3",
+      "epubHref": "chapter2.xhtml",
+      "audioItemId": "ch2",
+      "audioStartSec": 21.301,
+      "audioEndSec": 34.03
+    },
+    {
+      "anchorId": "ch2-p4",
+      "epubHref": "chapter2.xhtml",
+      "audioItemId": "ch2",
+      "audioStartSec": 34.03,
+      "audioEndSec": 41.856
+    },
+    {
+      "anchorId": "ch2-p5",
+      "epubHref": "chapter2.xhtml",
+      "audioItemId": "ch2",
+      "audioStartSec": 41.856,
+      "audioEndSec": 57.251
+    },
+    {
+      "anchorId": "ch2-p6",
+      "epubHref": "chapter2.xhtml",
+      "audioItemId": "ch2",
+      "audioStartSec": 57.251,
+      "audioEndSec": 71.532
+    },
+    {
+      "anchorId": "ch2-p7",
+      "epubHref": "chapter2.xhtml",
+      "audioItemId": "ch2",
+      "audioStartSec": 71.532,
+      "audioEndSec": 78.816
+    }
+  ]
+}

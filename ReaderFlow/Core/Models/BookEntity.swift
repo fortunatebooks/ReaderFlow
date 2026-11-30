@@ -91,6 +91,50 @@ final class BookEntity {
         self.contentFingerprint = contentFingerprint
         self.schemaVersion = schemaVersion
     }
+
+    func reactivateAfterImport(
+        title: String,
+        authorDisplay: String,
+        authorsJSON: Data,
+        languageCode: String?,
+        originalFileName: String,
+        epubFileName: String?,
+        expandedDirectoryName: String?,
+        coverFileName: String?,
+        importedAt: Date,
+        tableOfContentsJSON: Data?,
+        fileSizeBytes: Int64,
+        expandedSizeBytes: Int64,
+        xhtmlSizeBytes: Int64,
+        spineItemCount: Int,
+        estimatedDomNodeCount: Int,
+        imageCount: Int,
+        contentFingerprint: String
+    ) {
+        self.title = title
+        self.authorDisplay = authorDisplay
+        self.authorsJSON = authorsJSON
+        self.languageCode = languageCode
+        titleSortKey = title.normalizedSortKey
+        authorSortKey = authorDisplay.normalizedSortKey
+        self.originalFileName = originalFileName
+        self.epubFileName = epubFileName
+        self.expandedDirectoryName = expandedDirectoryName
+        self.coverFileName = coverFileName
+        self.importedAt = importedAt
+        self.tableOfContentsJSON = tableOfContentsJSON
+        isArchived = false
+        archivedAt = nil
+        deletedFileAt = nil
+        importStatus = BookImportStatus.imported.rawValue
+        self.fileSizeBytes = fileSizeBytes
+        self.expandedSizeBytes = expandedSizeBytes
+        self.xhtmlSizeBytes = xhtmlSizeBytes
+        self.spineItemCount = spineItemCount
+        self.estimatedDomNodeCount = estimatedDomNodeCount
+        self.imageCount = imageCount
+        self.contentFingerprint = contentFingerprint
+    }
 }
 
 enum BookImportStatus: String, Codable, CaseIterable {

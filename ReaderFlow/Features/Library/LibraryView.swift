@@ -1,26 +1,28 @@
 import SwiftData
 import SwiftUI
-import UIKit
 
 struct LibraryView: View {
-    @Environment(\.modelContext) private var modelContext
-    @Environment(\.horizontalSizeClass) private var horizontalSizeClass
-    @Query(sort: \BookEntity.titleSortKey) private var books: [BookEntity]
-    @Query(sort: \ExcerptEntity.createdAt, order: .reverse) private var excerpts: [ExcerptEntity]
-    @State private var showingImporter = false
-    @State private var importError: String?
-    @State private var archiveError: String?
-    @State private var searchText = ""
-    @State private var sortMode: LibrarySortMode = .recent
-    @State private var pendingArchiveBook: BookEntity?
-    @State private var isImporting = false
-    private let importPipeline = LibraryImportPipeline()
+    @Environment(\.modelContext) var modelContext
+    @Environment(\.horizontalSizeClass) var horizontalSizeClass
+    @Query(sort: \BookEntity.titleSortKey) var books: [BookEntity]
+    @Query(sort: \ExcerptEntity.createdAt, order: .reverse) var excerpts: [ExcerptEntity]
+    @State var showingImporter = false
+    @State var importError: String?
+    @State var archiveError: String?
+    @State var searchText = ""
+    @State var sortMode: LibrarySortMode = .recent
+    @State var pendingArchiveBook: BookEntity?
+    @State var isImporting = false
+    @State var navigationPath: [LibraryDestination] = []
+    let importPipeline = LibraryImportPipeline()
+    var incomingURL: URL? = nil
+    var onClose: (() -> Void)? = nil
 
-    private var activeBooks: [BookEntity] {
+    var activeBooks: [BookEntity] {
         books.filter { !$0.isArchived }
     }
 
-    private var visibleBooks: [BookEntity] {
+    var visibleBooks: [BookEntity] {
         LibraryBookListFilter.visibleBooks(
             from: activeBooks,
             searchText: searchText,
@@ -29,7 +31,7 @@ struct LibraryView: View {
     }
 
     var body: some View {
-        NavigationStack {
+        NavigationStack(path: $navigationPath) {
             Group {
                 if activeBooks.isEmpty {
                     emptyState
@@ -41,33 +43,23 @@ struct LibraryView: View {
                     bookList
                 }
             }
-            .navigationTitle("ReaderFlow")
+            .navigationTitle(onClose == nil ? "ReaderFlow" : "Imported Books")
             .searchable(text: $searchText, prompt: "Search books or authors")
             .toolbar {
-                ToolbarItemGroup(placement: .topBarLeading) {
-                    NavigationLink {
-                        AllExcerptsView()
+                if let onClose {
+                    ToolbarItem(placement: .cancellationAction) {
+                        Button("Close", action: onClose)
+                    }
+                }
+                ToolbarItem(placement: .topBarLeading) {
+                    Button {
+                        navigationPath.append(.excerpts)
                     } label: {
                         Label("Excerpts", systemImage: "text.quote")
                     }
 
-                    NavigationLink {
-                        ArchivedExcerptsView()
-                    } label: {
-                        Label("Archived", systemImage: "archivebox")
-                    }
                 }
                 ToolbarItemGroup(placement: .topBarTrailing) {
-                    Menu {
-                        Picker("Sort", selection: $sortMode) {
-                            ForEach(LibrarySortMode.allCases) { mode in
-                                Text(mode.displayName).tag(mode)
-                            }
-                        }
-                    } label: {
-                        Label(sortMode.displayName, systemImage: "arrow.up.arrow.down")
-                    }
-
                     Button {
                         showingImporter = true
                     } label: {
@@ -75,10 +67,28 @@ struct LibraryView: View {
                     }
                     .disabled(isImporting)
 
-                    NavigationLink {
-                        SettingsView()
+                    Menu {
+                        Picker("Sort", selection: $sortMode) {
+                            ForEach(LibrarySortMode.allCases) { mode in
+                                Text(mode.displayName).tag(mode)
+                            }
+                        }
+
+                        Divider()
+
+                        Button {
+                            navigationPath.append(.archivedExcerpts)
+                        } label: {
+                            Label("Archived Excerpts", systemImage: "archivebox")
+                        }
+
+                        Button {
+                            navigationPath.append(.settings)
+                        } label: {
+                            Label("Settings", systemImage: "gearshape")
+                        }
                     } label: {
-                        Label("Settings", systemImage: "gearshape")
+                        Label("More", systemImage: "ellipsis.circle")
                     }
                 }
             }
@@ -88,6 +98,22 @@ struct LibraryView: View {
                 allowsMultipleSelection: false,
                 onCompletion: handleImportResult
             )
+            .navigationDestination(for: LibraryDestination.self) { destination in
+                switch destination {
+                case let .reader(bookID):
+                    if let book = books.first(where: { $0.id == bookID }) {
+                        ReaderView(book: book)
+                    } else {
+                        ContentUnavailableView("Book Unavailable", systemImage: "book.closed")
+                    }
+                case .excerpts:
+                    AllExcerptsView()
+                case .archivedExcerpts:
+                    ArchivedExcerptsView()
+                case .settings:
+                    SettingsView()
+                }
+            }
             .alert("Import Failed", isPresented: importErrorBinding) {
                 Button("OK") {
                     importError = nil
@@ -113,7 +139,10 @@ struct LibraryView: View {
                 Text(archiveConfirmationMessage)
             }
             .onOpenURL { url in
-                importDocument(from: url)
+                if onClose == nil { importDocument(from: url) }
+            }
+            .task(id: incomingURL) {
+                if let incomingURL { importDocument(from: incomingURL) }
             }
             .overlay {
                 if isImporting {
@@ -122,249 +151,11 @@ struct LibraryView: View {
             }
         }
     }
-
-    private var emptyState: some View {
-        ContentUnavailableView {
-            Label("ReaderFlow", systemImage: "book")
-        } description: {
-            Text("Import an EPUB, Word document, text file, Markdown, or HTML to begin.")
-        } actions: {
-            Button {
-                showingImporter = true
-            } label: {
-                Label("Import Book or Document", systemImage: "plus")
-            }
-            .buttonStyle(.borderedProminent)
-        }
-    }
-
-    private var noMatchesState: some View {
-        ContentUnavailableView {
-            Label("No Matches", systemImage: "magnifyingglass")
-        } description: {
-            Text("No books match your search.")
-        }
-    }
-
-    private var bookList: some View {
-        List {
-            Section(sectionTitle) {
-                ForEach(visibleBooks) { book in
-                    bookRow(for: book)
-                }
-            }
-        }
-    }
-
-    private var bookGrid: some View {
-        ScrollView {
-            LazyVGrid(
-                columns: [GridItem(.adaptive(minimum: 210, maximum: 300), spacing: 20)],
-                alignment: .leading,
-                spacing: 20
-            ) {
-                ForEach(visibleBooks) { book in
-                    gridBookLink(for: book)
-                }
-            }
-            .padding(20)
-        }
-        .accessibilityLabel(sectionTitle)
-    }
-
-    private func gridBookLink(for book: BookEntity) -> some View {
-        let bookExcerpts = excerpts(for: book)
-        return NavigationLink {
-            ReaderView(book: book)
-        } label: {
-            BookGridCard(book: book, excerptCount: bookExcerpts.count)
-        }
-        .buttonStyle(.plain)
-        .contextMenu {
-            ShareLink(
-                item: ExcerptTextExportFile.book(
-                    bookTitle: book.title,
-                    author: book.authorDisplay,
-                    excerpts: bookExcerpts
-                ),
-                preview: SharePreview(ExcerptTextExporter().bookExportFilename(bookTitle: book.title))
-            ) {
-                Label("Export Excerpts", systemImage: "square.and.arrow.up")
-            }
-            .disabled(bookExcerpts.isEmpty)
-
-            Button(role: .destructive) {
-                confirmArchive(book)
-            } label: {
-                Label("Delete Local Copy", systemImage: "trash")
-            }
-        }
-    }
-
-    private var sectionTitle: String {
-        if !searchText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-            return "Search Results"
-        }
-        switch sortMode {
-        case .recent:
-            return "Recent Books"
-        case .title, .author, .imported:
-            return "All Books"
-        }
-    }
-
-    private func bookRow(for book: BookEntity) -> some View {
-        let bookExcerpts = excerpts(for: book)
-        return NavigationLink {
-            ReaderView(book: book)
-        } label: {
-            BookRow(book: book, excerptCount: bookExcerpts.count)
-        }
-        .swipeActions(edge: .trailing) {
-            Button(role: .destructive) {
-                confirmArchive(book)
-            } label: {
-                Label("Delete Local Copy", systemImage: "trash")
-            }
-        }
-        .contextMenu {
-            ShareLink(
-                item: ExcerptTextExportFile.book(
-                    bookTitle: book.title,
-                    author: book.authorDisplay,
-                    excerpts: bookExcerpts
-                ),
-                preview: SharePreview(ExcerptTextExporter().bookExportFilename(bookTitle: book.title))
-            ) {
-                Label("Export Excerpts", systemImage: "square.and.arrow.up")
-            }
-            .disabled(bookExcerpts.isEmpty)
-
-            Button(role: .destructive) {
-                confirmArchive(book)
-            } label: {
-                Label("Delete Local Copy", systemImage: "trash")
-            }
-        }
-    }
-
-    private var archiveConfirmationBinding: Binding<Bool> {
-        Binding {
-            pendingArchiveBook != nil
-        } set: { isPresented in
-            if !isPresented {
-                pendingArchiveBook = nil
-            }
-        }
-    }
-
-    private var archiveConfirmationMessage: String {
-        guard let pendingArchiveBook else {
-            return "The EPUB file and extracted reader files will be removed from this device. Saved excerpts will remain available under Archived."
-        }
-        return "The EPUB file and extracted reader files for \"\(pendingArchiveBook.title)\" will be removed from this device. Saved excerpts will remain available under Archived."
-    }
-
-    private func confirmArchive(_ book: BookEntity) {
-        pendingArchiveBook = book
-    }
-
-    private func archivePendingBook() {
-        guard let pendingArchiveBook else { return }
-        archive(pendingArchiveBook)
-        self.pendingArchiveBook = nil
-    }
-
-    private func excerpts(for book: BookEntity) -> [ExcerptEntity] {
-        excerpts
-            .filter { $0.bookId == book.id }
-            .sorted { $0.sortProgress < $1.sortProgress }
-    }
-
-    private var importErrorBinding: Binding<Bool> {
-        Binding {
-            importError != nil
-        } set: { isPresented in
-            if !isPresented {
-                importError = nil
-            }
-        }
-    }
-
-    private var archiveErrorBinding: Binding<Bool> {
-        Binding {
-            archiveError != nil
-        } set: { isPresented in
-            if !isPresented {
-                archiveError = nil
-            }
-        }
-    }
-
-    private func handleImportResult(_ result: Result<[URL], Error>) {
-        do {
-            guard let url = try result.get().first else { return }
-            importDocument(from: url)
-        } catch {
-            importError = error.localizedDescription
-        }
-    }
-
-    private func importDocument(from url: URL) {
-        guard !isImporting else { return }
-        isImporting = true
-        let knownFingerprints = Set(books.map(\.contentFingerprint))
-        Task {
-            defer { isImporting = false }
-            do {
-                let draft = try await importPipeline.buildDraft(from: url, knownFingerprints: knownFingerprints)
-                try saveImportedBook(draft)
-            } catch {
-                importError = error.localizedDescription
-            }
-        }
-    }
-
-    private func saveImportedBook(_ draft: ImportedEPUBDraft) throws {
-        let book = importPipeline.makeBook(from: draft)
-
-        do {
-            modelContext.insert(book)
-            try modelContext.save()
-        } catch {
-            if let store = try? AppFileStore() {
-                try? store.removeBookFiles(bookId: draft.id)
-            }
-            throw error
-        }
-    }
-
-    private func archive(_ book: BookEntity) {
-        let relatedExcerpts = excerpts.filter { $0.bookId == book.id }
-        do {
-            let store = try AppFileStore()
-            try LibraryArchiveService(modelContext: modelContext, fileStore: store)
-                .archive(book, excerpts: relatedExcerpts)
-        } catch {
-            archiveError = error.localizedDescription
-        }
-    }
 }
 
-private struct ImportProgressView: View {
-    var body: some View {
-        VStack(spacing: 12) {
-            ProgressView()
-            Text("Preparing your book…")
-                .font(.callout.weight(.medium))
-            Text("Large Word documents may take a moment.")
-                .font(.caption)
-                .foregroundStyle(.secondary)
-        }
-        .padding(22)
-        .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 16))
-        .shadow(radius: 12, y: 5)
-        .accessibilityElement(children: .combine)
-        .accessibilityLabel("Preparing your book")
-    }
+enum LibraryDestination: Hashable {
+    case reader(UUID)
+    case excerpts
+    case archivedExcerpts
+    case settings
 }

@@ -29,6 +29,14 @@ struct BookExcerptsView: View {
                 Section {
                     ForEach(bookExcerpts) { excerpt in
                         excerptRow(excerpt)
+                            .swipeActions(edge: .leading, allowsFullSwipe: true) {
+                                Button {
+                                    UIPasteboard.general.string = ExcerptTextExporter().export(excerpt: excerpt)
+                                } label: {
+                                    Label("Copy", systemImage: "doc.on.doc")
+                                }
+                                .tint(.blue)
+                            }
                             .swipeActions {
                                 Button(role: .destructive) {
                                     deleteExcerpt(excerpt)
@@ -122,12 +130,12 @@ struct ArchivedExcerptsView: View {
             } else {
                 ForEach(archivedGroups, id: \.key) { group in
                     NavigationLink {
-                        ArchivedBookExcerptsView(title: group.key.title, excerpts: group.excerpts)
+                        ArchivedBookExcerptsView(group: group.key)
                     } label: {
                         VStack(alignment: .leading) {
                             Text(group.key.title)
                                 .font(.headline)
-                            Text("\(group.key.author) · \(group.excerpts.count) excerpts")
+                            Text("\(group.key.author) · \(group.excerpts.count) excerpt\(group.excerpts.count == 1 ? "" : "s")")
                                 .font(.subheadline)
                                 .foregroundStyle(.secondary)
                         }
@@ -135,13 +143,15 @@ struct ArchivedExcerptsView: View {
                 }
             }
         }
-        .navigationTitle("Archived")
+        .navigationTitle("Archived Excerpts")
     }
 }
 
 struct AllExcerptsView: View {
+    @Environment(\.modelContext) private var modelContext
     @Query(sort: \BookEntity.titleSortKey) private var books: [BookEntity]
     @Query(sort: \ExcerptEntity.createdAt, order: .reverse) private var excerpts: [ExcerptEntity]
+    @State private var deletionError: String?
 
     private var excerptGroups: [(key: ExcerptBookGroupKey, excerpts: [ExcerptEntity])] {
         Dictionary(grouping: excerpts, by: ExcerptBookGroupKey.init)
@@ -162,6 +172,13 @@ struct AllExcerptsView: View {
                     Section {
                         ForEach(group.excerpts) { excerpt in
                             excerptRow(excerpt)
+                                .swipeActions {
+                                    Button(role: .destructive) {
+                                        deleteExcerpt(excerpt)
+                                    } label: {
+                                        Label("Delete", systemImage: "trash")
+                                    }
+                                }
                         }
                     } header: {
                         VStack(alignment: .leading, spacing: 2) {
@@ -175,6 +192,11 @@ struct AllExcerptsView: View {
             }
         }
         .navigationTitle("Saved Excerpts")
+        .alert("Excerpt Could Not Be Deleted", isPresented: deletionErrorPresentation) {
+            Button("OK") { deletionError = nil }
+        } message: {
+            Text(deletionError ?? "")
+        }
         .toolbar {
             ToolbarItem(placement: .topBarTrailing) {
                 ShareLink(
@@ -188,6 +210,27 @@ struct AllExcerptsView: View {
         }
     }
 
+    private func deleteExcerpt(_ excerpt: ExcerptEntity) {
+        let isLastArchivedExcerpt = !excerpt.sourceBookAvailable &&
+            excerpts.lazy.filter { $0.bookId == excerpt.bookId && !$0.sourceBookAvailable }.count == 1
+        do {
+            try ExcerptDeletionService.delete(
+                excerpt,
+                purgeArchivedBook: isLastArchivedExcerpt,
+                from: modelContext
+            )
+        } catch {
+            deletionError = error.localizedDescription
+        }
+    }
+
+    private var deletionErrorPresentation: Binding<Bool> {
+        Binding(
+            get: { deletionError != nil },
+            set: { if !$0 { deletionError = nil } }
+        )
+    }
+
     @ViewBuilder
     private func excerptRow(_ excerpt: ExcerptEntity) -> some View {
         if excerpt.sourceBookAvailable, let book = availableBooksById[excerpt.bookId] {
@@ -198,94 +241,6 @@ struct AllExcerptsView: View {
             }
         } else {
             ExcerptRow(excerpt: excerpt)
-        }
-    }
-}
-
-private struct ExcerptBookGroupKey: Hashable {
-    var bookId: UUID
-    var title: String
-    var author: String
-
-    init(_ excerpt: ExcerptEntity) {
-        bookId = excerpt.bookId
-        title = excerpt.bookTitleSnapshot
-        author = excerpt.authorDisplaySnapshot
-    }
-}
-
-private func sortBookGroups(
-    _ lhs: (key: ExcerptBookGroupKey, excerpts: [ExcerptEntity]),
-    _ rhs: (key: ExcerptBookGroupKey, excerpts: [ExcerptEntity])
-) -> Bool {
-    let titleComparison = lhs.key.title.localizedStandardCompare(rhs.key.title)
-    if titleComparison != .orderedSame {
-        return titleComparison == .orderedAscending
-    }
-    let authorComparison = lhs.key.author.localizedStandardCompare(rhs.key.author)
-    if authorComparison != .orderedSame {
-        return authorComparison == .orderedAscending
-    }
-    return lhs.key.bookId.uuidString < rhs.key.bookId.uuidString
-}
-
-private struct ArchivedBookExcerptsView: View {
-    let title: String
-    let excerpts: [ExcerptEntity]
-
-    var body: some View {
-        List(excerpts) { excerpt in
-            ExcerptRow(excerpt: excerpt)
-        }
-        .navigationTitle(title)
-        .toolbar {
-            ShareLink(
-                item: ExcerptTextExportFile.book(
-                    bookTitle: title,
-                    author: excerpts.first?.authorDisplaySnapshot ?? "Unknown Author",
-                    excerpts: excerpts
-                ),
-                preview: SharePreview(ExcerptTextExporter().bookExportFilename(bookTitle: title))
-            ) {
-                Label("Export", systemImage: "square.and.arrow.up")
-            }
-            .disabled(excerpts.isEmpty)
-        }
-    }
-}
-
-private struct ExcerptRow: View {
-    let excerpt: ExcerptEntity
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            Text(excerpt.selectedText)
-                .font(.body)
-                .lineLimit(5)
-            HStack(spacing: 8) {
-                Text(excerpt.chapterTitle ?? "Unknown chapter")
-                    .lineLimit(1)
-                Spacer(minLength: 8)
-                Text("\(Int(excerpt.sortProgress * 100))%")
-                Text("·")
-                Text(excerpt.createdAt, style: .date)
-            }
-            .font(.caption)
-            .foregroundStyle(.secondary)
-        }
-        .padding(.vertical, 4)
-        .contextMenu {
-            ShareLink(
-                item: ExcerptTextExportFile.singleExcerpt(excerpt),
-                preview: SharePreview(ExcerptTextExporter().singleExcerptExportFilename(bookTitle: excerpt.bookTitleSnapshot))
-            ) {
-                Label("Share Excerpt", systemImage: "square.and.arrow.up")
-            }
-            Button {
-                UIPasteboard.general.string = ExcerptTextExporter().export(excerpt: excerpt)
-            } label: {
-                Label("Copy Excerpt", systemImage: "doc.on.doc")
-            }
         }
     }
 }

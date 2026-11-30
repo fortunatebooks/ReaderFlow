@@ -22,7 +22,7 @@ final class ReaderSettingsEntity {
         textSize: Double = 18,
         lineHeight: Double = 1.55,
         marginScale: Double = 1,
-        autoscrollSpeed: Double = 25,
+        autoscrollSpeed: Double = ReaderSpeedScale.defaultSpeed,
         autoCopyHighlights: Bool = false,
         hapticsEnabled: Bool = true,
         exportDetailLevel: ExportDetailLevel = .detailed,
@@ -42,7 +42,7 @@ final class ReaderSettingsEntity {
     }
 }
 
-enum ReaderTheme: String, Codable, CaseIterable, Identifiable {
+enum ReaderTheme: String, Codable, CaseIterable, Identifiable, Sendable {
     case system
     case paper
     case sepia
@@ -91,7 +91,7 @@ enum ReaderTheme: String, Codable, CaseIterable, Identifiable {
     }
 }
 
-enum ReaderFontFamily: String, Codable, CaseIterable, Identifiable {
+enum ReaderFontFamily: String, Codable, CaseIterable, Identifiable, Sendable {
     case systemSerif
     case systemSans
     case atkinsonHyperlegible

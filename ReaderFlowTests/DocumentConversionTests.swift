@@ -145,6 +145,19 @@ struct DocumentConversionTests {
         #expect(throws: DocumentConversionError.emptyDocument) {
             try PlainDocumentParser().parse(text: "   ", type: .text, fallbackTitle: "Empty")
         }
+        #expect(throws: DocumentConversionError.emptyDocument) {
+            try PlainDocumentParser().parse(text: "***", type: .text, fallbackTitle: "Only a divider")
+        }
+        #expect(throws: DocumentConversionError.emptyDocument) {
+            try PlainDocumentParser().parse(text: "---", type: .markdown, fallbackTitle: "Only a divider")
+        }
+        #expect(throws: DocumentConversionError.emptyDocument) {
+            try PlainDocumentParser().parse(
+                text: "<html><head><title>Metadata only</title></head><body><script>ignored()</script></body></html>",
+                type: .html,
+                fallbackTitle: "Empty HTML"
+            )
+        }
         #expect(ImportDocumentType(url: URL(fileURLWithPath: "/tmp/book.pdf")) == nil)
     }
 

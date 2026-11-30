@@ -21,14 +21,21 @@ struct BookGridCard: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
-            BookCoverThumbnail(book: book, width: 96, height: 136)
+            BookCoverThumbnail(book: book, width: 124, height: 176)
                 .frame(maxWidth: .infinity)
             BookSummary(book: book, excerptCount: excerptCount, compactProgress: false)
         }
         .padding(16)
-        .frame(maxWidth: .infinity, minHeight: 250, alignment: .topLeading)
-        .background(Color(uiColor: .secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 16))
-        .contentShape(RoundedRectangle(cornerRadius: 16))
+        .frame(maxWidth: .infinity, minHeight: 296, alignment: .topLeading)
+        .background(
+            Color(uiColor: .secondarySystemGroupedBackground),
+            in: RoundedRectangle(cornerRadius: 18, style: .continuous)
+        )
+        .overlay {
+            RoundedRectangle(cornerRadius: 18, style: .continuous)
+                .stroke(.primary.opacity(0.06), lineWidth: 0.5)
+        }
+        .contentShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
         .accessibilityElement(children: .combine)
         .accessibilityHint("Opens this book")
     }
@@ -115,10 +122,10 @@ struct BookCoverThumbnail: View {
 
 private final class BookCoverImageCache: @unchecked Sendable {
     static let shared = BookCoverImageCache()
-    private let cache = NSCache<NSURL, UIImage>()
+    private let cache = NSCache<NSString, UIImage>()
 
     func image(at url: URL, maximumPixelSize: Int) -> UIImage? {
-        let key = url as NSURL
+        let key = "\(url.standardizedFileURL.path)|\(maximumPixelSize)" as NSString
         if let cached = cache.object(forKey: key) {
             return cached
         }

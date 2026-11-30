@@ -11,12 +11,12 @@ struct EPUBResourceResolverTests {
         #expect(path == "OPS/images/cover.jpg")
     }
 
-    @Test func rejectsTraversalOutsidePackage() {
+    @Test func rejectsTraversalOutsideArchive() {
         let resolver = EPUBResourceResolver(packageRoot: "OPS")
 
         #expect(resolver.normalizedResourcePath("../../secret.txt", relativeTo: "chapter1.xhtml") == nil)
-        #expect(resolver.normalizedResourcePath("../secret.txt", relativeTo: "chapter1.xhtml") == nil)
-        #expect(resolver.normalizedResourcePath("%2e%2e/secret.txt", relativeTo: "chapter1.xhtml") == nil)
+        #expect(resolver.normalizedResourcePath("../secret.txt", relativeTo: "chapter1.xhtml") == "secret.txt")
+        #expect(resolver.normalizedResourcePath("%2e%2e/secret.txt", relativeTo: "chapter1.xhtml") == "secret.txt")
         #expect(resolver.normalizedResourcePath("Text%2F..%2F..%2FMETA-INF/container.xml", relativeTo: "chapter1.xhtml") == nil)
         #expect(resolver.normalizedResourcePath("Text%5C..%5Csecret.xhtml", relativeTo: "chapter1.xhtml") == nil)
         #expect(resolver.normalizedResourcePath("images/cover.jpg", relativeTo: "Text%2F..%2Fsecret.xhtml") == nil)
@@ -26,6 +26,19 @@ struct EPUBResourceResolverTests {
                 rootURL: URL(fileURLWithPath: "/tmp/ReaderFlowExpanded")
             ) == nil
         )
+    }
+
+    @Test func resolvesResourcesAboveThePackageDirectoryButWithinTheArchive() throws {
+        let resolver = EPUBResourceResolver(packageRoot: "EPUB/Package")
+
+        let fromManifest = try #require(resolver.normalizedResourcePath("../../Shared/cover.jpg"))
+        let fromChapter = try #require(
+            resolver.normalizedResourcePath("../../../Shared/cover.jpg", relativeTo: "Text/chapter.xhtml")
+        )
+
+        #expect(fromManifest == "Shared/cover.jpg")
+        #expect(fromChapter == "Shared/cover.jpg")
+        #expect(resolver.normalizedResourcePath("../../../outside.jpg") == nil)
     }
 
     @Test func resolvesNestedBasePathsInsidePackageRoot() throws {
@@ -321,7 +334,7 @@ struct EPUBContentLoaderTests {
             manifest: [
                 EPUBManifestItem(
                     id: "chapter",
-                    href: "../outside.xhtml",
+                    href: "../../outside.xhtml",
                     mediaType: "application/xhtml+xml",
                     properties: []
                 ),
@@ -335,7 +348,7 @@ struct EPUBContentLoaderTests {
             _ = try EPUBContentLoader().loadChapters(expandedRootURL: rootURL, package: package, bookId: bookId)
             Issue.record("Expected unsafe reading order href to throw")
         } catch let EPUBContentLoaderError.unsafeReadingOrderHref(href) {
-            #expect(href == "../outside.xhtml")
+            #expect(href == "../../outside.xhtml")
         } catch {
             Issue.record("Unexpected error: \(error)")
         }

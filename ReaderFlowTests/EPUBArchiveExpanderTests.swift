@@ -11,7 +11,18 @@ struct EPUBArchiveExpanderTests {
         #expect(!EPUBArchiveExpander.isSafeArchivePath("OPS/../secret.txt"))
         #expect(!EPUBArchiveExpander.isSafeArchivePath("OPS\\..\\secret.txt"))
         #expect(!EPUBArchiveExpander.isSafeArchivePath("%2e%2e/secret.txt"))
+        #expect(!EPUBArchiveExpander.isSafeArchivePath("OPS//chapter1.xhtml"))
+        #expect(!EPUBArchiveExpander.isSafeArchivePath("OPS/%2Fchapter1.xhtml"))
+        #expect(EPUBArchiveExpander.isSafeArchivePath("OPS/"))
         #expect(!EPUBArchiveExpander.isSafeArchivePath(""))
+    }
+
+    @Test func canonicalArchiveKeysDetectFilesystemAmbiguities() throws {
+        let composed = try #require(EPUBArchiveExpander.canonicalArchivePathKey("OPS/Caf\u{00E9}.xhtml"))
+        let decomposed = try #require(EPUBArchiveExpander.canonicalArchivePathKey("ops/Cafe\u{0301}.XHTML"))
+
+        #expect(composed == decomposed)
+        #expect(EPUBArchiveExpander.canonicalArchivePathKey("OPS/") == EPUBArchiveExpander.canonicalArchivePathKey("ops"))
     }
 
     @Test func expandedArchiveKnowsContainerURL() {

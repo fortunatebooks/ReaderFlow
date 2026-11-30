@@ -16,6 +16,7 @@
 
   let speed = 25;
   let running = false;
+  let animationGeneration = 0;
   let lastTime = null;
   let lastProgressPost = 0;
   let touchStart = null;
@@ -26,21 +27,52 @@
   let lastSavedSelection = { signature: null, savedAt: 0 };
   const speedSwipeEdgeWidth = 84;
 
-  const progress = () => {
+  const scrollMetrics = () => {
     const documentHeight = Math.max(document.documentElement.scrollHeight, document.body.scrollHeight);
     const viewportHeight = window.innerHeight || 1;
-    const maxScroll = Math.max(1, documentHeight - viewportHeight);
-    const chapter = chapterAtScrollPosition();
-    const chapterInfo = chapterProgressForScroll(chapter);
+    const maxScroll = Math.max(0, documentHeight - viewportHeight);
+    const scrollY = window.scrollY;
     return {
-      scrollY: window.scrollY,
+      scrollY,
       documentHeight,
       viewportHeight,
-      totalProgression: Math.max(0, Math.min(1, window.scrollY / maxScroll)),
+      totalProgression: maxScroll === 0
+        ? 1
+        : Math.max(0, Math.min(1, scrollY / maxScroll)),
+      atEnd: maxScroll === 0 || scrollY >= maxScroll
+    };
+  };
+
+  const progress = (metrics = scrollMetrics()) => {
+    const chapter = chapterAtScrollPosition();
+    const chapterInfo = chapterProgressForScroll(chapter);
+    const anchorLine = metrics.viewportHeight * 0.22;
+    const anchors = chapter ? Array.from(chapter.querySelectorAll('[data-bs-anchor]')) : [];
+    let anchor = null;
+    for (let i = 0; i < anchors.length; i += 1) {
+      const rect = anchors[i].getBoundingClientRect();
+      if (rect.top <= anchorLine && rect.bottom > anchorLine) {
+        anchor = anchors[i];
+        break;
+      }
+      if (rect.bottom <= anchorLine && i + 1 < anchors.length) {
+        const nextRect = anchors[i + 1].getBoundingClientRect();
+        if (nextRect.top > anchorLine) {
+          anchor = anchors[i];
+          break;
+        }
+      }
+    }
+    return {
+      scrollY: metrics.scrollY,
+      documentHeight: metrics.documentHeight,
+      viewportHeight: metrics.viewportHeight,
+      totalProgression: metrics.totalProgression,
       spineIndex: chapterInfo.spineIndex,
       href: chapterInfo.href,
       chapterTitle: chapterInfo.chapterTitle,
-      chapterProgression: chapterInfo.chapterProgression
+      chapterProgression: chapterInfo.chapterProgression,
+      anchorId: anchor?.dataset.bsAnchor
     };
   };
 
@@ -116,9 +148,8 @@
     scrollToY(window.scrollY + rect.top);
   };
 
-  const tick = (time) => {
-    if (!running) {
-      lastTime = null;
+  const tick = (time, generation) => {
+    if (!running || generation !== animationGeneration) {
       return;
     }
     if (lastTime === null) {
@@ -129,18 +160,21 @@
     lastTime = time;
     markProgrammaticScroll(120);
     window.scrollBy(0, speed * delta);
-    if (time - lastProgressPost > 1000) {
-      lastProgressPost = time;
-      post('progressChanged', progress());
-    }
-    const current = progress();
-    if (current.totalProgression >= 1) {
+    const metrics = scrollMetrics();
+    if (metrics.atEnd) {
       running = false;
+      animationGeneration += 1;
+      lastTime = null;
+      const current = progress(metrics);
       post('progressChanged', current);
       post('scrollStateChanged', { running: false, reason: 'end' });
       return;
     }
-    requestAnimationFrame(tick);
+    if (time - lastProgressPost > 1000) {
+      lastProgressPost = time;
+      post('progressChanged', progress(metrics));
+    }
+    requestAnimationFrame((nextTime) => tick(nextTime, generation));
   };
 
   const pauseForManualScroll = () => {
@@ -148,6 +182,7 @@
       return;
     }
     running = false;
+    animationGeneration += 1;
     lastTime = null;
     scheduleProgressPost(140);
     post('scrollStateChanged', { running: false, reason: 'manualScroll' });
@@ -158,6 +193,7 @@
       return;
     }
     running = false;
+    animationGeneration += 1;
     lastTime = null;
     scheduleProgressPost(120);
     post('scrollStateChanged', { running: false, reason: 'selection' });
@@ -643,6 +679,15 @@ const normalizeQuoteText = (value) => String(value || '').replace(/[\s\u00a0]+/g
       }
       scrollToElement(target);
     },
+    scrollToAnchor(href, anchorId) {
+      if (!href || !anchorId) return false;
+      const chapter = chapterForHref(href);
+      const target = chapter && Array.from(chapter.querySelectorAll('[data-bs-anchor]'))
+        .find(element => element.dataset.bsAnchor === anchorId);
+      if (!target) return false;
+      scrollToY(window.scrollY + target.getBoundingClientRect().top - window.innerHeight * 0.22);
+      return true;
+    },
     scrollToLocator(href, chapterProgression, fallbackProgress, scrollY, storedDocumentHeight) {
       const currentDocumentHeight = Math.max(document.documentElement.scrollHeight, document.body.scrollHeight);
       if (finiteNumber(scrollY) && finiteNumber(storedDocumentHeight)) {
@@ -700,8 +745,17 @@ const normalizeQuoteText = (value) => String(value || '').replace(/[\s\u00a0]+/g
     },
     start() {
       if (!running) {
+        const metrics = scrollMetrics();
+        if (metrics.atEnd) {
+          const current = progress(metrics);
+          post('progressChanged', current);
+          post('scrollStateChanged', { running: false, reason: 'end' });
+          return;
+        }
         running = true;
-        requestAnimationFrame(tick);
+        lastTime = null;
+        const generation = ++animationGeneration;
+        requestAnimationFrame((time) => tick(time, generation));
         post('scrollStateChanged', { running: true });
       }
     },
@@ -713,6 +767,8 @@ const normalizeQuoteText = (value) => String(value || '').replace(/[\s\u00a0]+/g
         return;
       }
       running = false;
+      animationGeneration += 1;
+      lastTime = null;
       post('progressChanged', progress());
       post('scrollStateChanged', { running: false });
     }

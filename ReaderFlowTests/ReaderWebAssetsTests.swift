@@ -105,6 +105,49 @@ struct ReaderWebAssetsTests {
         #expect(try harness.int("reportedProgress.scrollY") == 333)
     }
 
+    @Test func storyPassageJumpReportsAnchorInTheRequestedChapter() throws {
+        let harness = try ReaderScriptHarness()
+
+        try harness.evaluate("""
+        chapters[1].passageAnchors = [{
+          dataset: { bsAnchor: 'chapter-2-passage' },
+          getBoundingClientRect: function() { return { top: 1300 - window.scrollY, bottom: 1460 - window.scrollY }; }
+        }];
+        """)
+        #expect(try !harness.bool("window.ReaderFlow.scrollToAnchor('Text/chapter1.xhtml', 'chapter-2-passage')"))
+        #expect(try harness.bool("window.ReaderFlow.scrollToAnchor('Text/chapter2.xhtml', 'chapter-2-passage')"))
+        #expect(try harness.int("window.scrollY") == 1190)
+        #expect(try harness.string("window.ReaderFlow.reportProgress().anchorId") == "chapter-2-passage")
+    }
+
+    @Test func storyPassageAnchorUsesNearestPrecedingOnlyInsideAlignedRange() throws {
+        let harness = try ReaderScriptHarness()
+
+        try harness.evaluate("""
+        chapters[1].passageAnchors = [
+          {
+            dataset: { bsAnchor: 'ch2-p1' },
+            getBoundingClientRect: function() { return { top: 1300 - window.scrollY, bottom: 1400 - window.scrollY }; }
+          },
+          {
+            dataset: { bsAnchor: 'ch2-p2' },
+            getBoundingClientRect: function() { return { top: 1440 - window.scrollY, bottom: 1560 - window.scrollY }; }
+          }
+        ];
+        """)
+        // Margin between ch2-p1 and ch2-p2 (anchorLine = 1310 + 110 = 1420)
+        try harness.evaluate("window.scrollY = 1310;")
+        #expect(try harness.string("window.ReaderFlow.reportProgress().anchorId") == "ch2-p1")
+
+        // Before first anchor in chapter (anchorLine = 1100 + 110 = 1210)
+        try harness.evaluate("window.scrollY = 1100;")
+        #expect(try harness.bool("window.ReaderFlow.reportProgress().anchorId === undefined"))
+
+        // After last anchor in chapter (anchorLine = 1500 + 110 = 1610)
+        try harness.evaluate("window.scrollY = 1500;")
+        #expect(try harness.bool("window.ReaderFlow.reportProgress().anchorId === undefined"))
+    }
+
     @Test func scrollToLocatorPrefersExactScrollWhenDocumentHeightMatches() throws {
         let harness = try ReaderScriptHarness()
 
@@ -358,6 +401,45 @@ struct ReaderWebAssetsTests {
         #expect(try harness.bool("window.ReaderFlow.isRunning()"))
     }
 
+    @Test func rapidPauseAndRestartLeavesOneAnimationLoop() throws {
+        let harness = try ReaderScriptHarness()
+
+        try harness.evaluate(
+            """
+            messages = [];
+            document.documentElement.scrollHeight = 100000;
+            document.body.scrollHeight = 100000;
+            window.ReaderFlow.setSpeed(25);
+            window.ReaderFlow.start();
+            window.ReaderFlow.pause();
+            window.ReaderFlow.start();
+            runAnimationFrames(3, 16);
+            """
+        )
+
+        #expect(try abs(harness.double("window.scrollY") - 0.8) < 0.0001)
+        #expect(try harness.int("pendingAnimationFrameCount()") == 1)
+        #expect(try harness.bool("window.ReaderFlow.isRunning()"))
+    }
+
+    @Test func oneScreenDocumentIsAlreadyAtEnd() throws {
+        let harness = try ReaderScriptHarness()
+
+        try harness.evaluate(
+            """
+            messages = [];
+            document.documentElement.scrollHeight = 400;
+            document.body.scrollHeight = 400;
+            window.ReaderFlow.start();
+            """
+        )
+
+        #expect(try !harness.bool("window.ReaderFlow.isRunning()"))
+        #expect(try harness.int("pendingAnimationFrameCount()") == 0)
+        #expect(try harness.double("messages[0].payload.totalProgression") == 1)
+        #expect(try harness.int("messages.filter(function(message) { return message.type === 'scrollStateChanged' && message.payload.reason === 'end'; }).length") == 1)
+    }
+
     @Test func thirtyMinuteAutoscrollSimulationRemainsStable() throws {
         let harness = try ReaderScriptHarness()
 
@@ -490,19 +572,32 @@ private final class ReaderScriptHarness {
         }
       }
     }
-    var animationFrameCallback = null;
+    var animationFrameId = 0;
+    var animationFrameCallbacks = [];
     function requestAnimationFrame(callback) {
-      animationFrameCallback = callback;
+      animationFrameId += 1;
+      animationFrameCallbacks.push({ id: animationFrameId, callback: callback });
+      return animationFrameId;
+    }
+    function cancelAnimationFrame(id) {
+      animationFrameCallbacks = animationFrameCallbacks.filter(function(entry) {
+        return entry.id !== id;
+      });
+    }
+    function pendingAnimationFrameCount() {
+      return animationFrameCallbacks.length;
     }
     function runAnimationFrames(count, interval) {
       for (var frame = 0; frame < count; frame += 1) {
-        if (!animationFrameCallback) {
+        if (animationFrameCallbacks.length === 0) {
           break;
         }
-        var callback = animationFrameCallback;
-        animationFrameCallback = null;
+        var callbacks = animationFrameCallbacks;
+        animationFrameCallbacks = [];
         now += interval;
-        callback(now);
+        for (var index = 0; index < callbacks.length; index += 1) {
+          callbacks[index].callback(now);
+        }
       }
     }
     function dispatchWindow(type, event) {
@@ -584,6 +679,12 @@ private final class ReaderScriptHarness {
         closest: function(selector) { return selector === '.rf-chapter' ? this : null; }
       }
     ];
+    chapters.forEach(function(chapter) {
+      chapter.passageAnchors = [];
+      chapter.querySelectorAll = function(selector) {
+        return selector === '[data-bs-anchor]' ? this.passageAnchors : [];
+      };
+    });
     chapters[0].textNodes[0].parentElement = chapters[0];
     chapters[1].textNodes[0].parentElement = chapters[1];
     var window = {
@@ -745,8 +846,8 @@ private enum ReaderScriptHarnessError: Error, CustomStringConvertible {
 
     var description: String {
         switch self {
-        case .exception:
-            "JavaScript exception: \\(message)"
+        case let .exception(message):
+            "JavaScript exception: \(message)"
         case .noContext:
             "Could not create JavaScript context."
         case .noValue:

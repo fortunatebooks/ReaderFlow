@@ -19,6 +19,9 @@ struct PlainDocumentParser {
         case .docx, .epub:
             throw DocumentConversionError.unsupportedFormat
         }
+        guard blocks.contains(where: isReadableBlock) else {
+            throw DocumentConversionError.emptyDocument
+        }
         return ImportedDocument(
             title: fallbackTitle,
             author: "Unknown Author",
@@ -55,6 +58,9 @@ struct PlainDocumentParser {
         }
         if blocks.isEmpty, let bodyText = try document.body()?.text(), !bodyText.isEmpty {
             blocks = textBlocks(bodyText)
+        }
+        guard blocks.contains(where: isReadableBlock) else {
+            return []
         }
         let alreadyStartsWithTitle = blocks.first.map { block in
             if case let .heading(_, heading) = block {
@@ -146,6 +152,17 @@ struct PlainDocumentParser {
             chapters.append(.init(title: title, blocks: current))
         }
         return chapters.isEmpty ? [.init(title: fallbackTitle, blocks: blocks)] : chapters
+    }
+
+    private func isReadableBlock(_ block: ImportedDocumentBlock) -> Bool {
+        switch block {
+        case let .heading(_, text), let .paragraph(text), let .blockquote(text), let .listItem(text):
+            !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        case .image:
+            true
+        case .sceneBreak:
+            false
+        }
     }
 
     private func cleanMarkdownInline(_ text: String) -> String {

@@ -1,0 +1,39 @@
+{
+  "schemaVersion": 1,
+  "storyId": "borrowed-rain",
+  "editionId": "borrowed-rain-en",
+  "contentRevision": "demo-1",
+  "title": "Borrowed Rain",
+  "author": "Storyshift",
+  "language": "en",
+  "blurb": "A courier carries a jar of rain across a city that has forgotten the sound.",
+  "coverPath": "cover.jpg",
+  "tags": {
+    "genres": [
+      "fantasy"
+    ]
+  },
+  "ebook": {
+    "access": "free",
+    "epubPath": "book.epub"
+  },
+  "video": {
+    "access": "free",
+    "trailers": [
+      {
+        "itemId": "trailer",
+        "title": "The sound of rain",
+        "videoPath": "trailer.mp4",
+        "posterPath": "trailer.jpg",
+        "captionsPath": "trailer.vtt",
+        "durationSec": 5.556,
+        "handoff": {
+          "epubHref": "chapter1.xhtml",
+          "anchorId": "ch1-p1",
+          "label": "Start Chapter 1"
+        }
+      }
+    ],
+    "episodes": []
+  }
+}

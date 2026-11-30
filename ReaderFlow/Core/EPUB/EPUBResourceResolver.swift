@@ -38,7 +38,10 @@ struct EPUBResourceResolver {
             }
             resolvedParts = baseParts
         }
-        let rootDepth = rootParts.count
+        // EPUB hrefs are resolved from the OPF directory, but the publication may legitimately
+        // keep resources elsewhere in the archive. The archive root—not the OPF directory—is
+        // therefore the security boundary.
+        let rootDepth = 0
 
         for part in pathParts(encodedPath) {
             guard let decodedPart = decodedSafePathSegment(part) else {

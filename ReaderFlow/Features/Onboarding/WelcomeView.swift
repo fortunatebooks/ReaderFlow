@@ -7,16 +7,22 @@ struct WelcomeView: View {
         NavigationStack {
             ScrollView {
                 VStack(spacing: 28) {
-                    Image(systemName: "text.book.closed.fill")
-                        .font(.system(size: 56))
-                        .foregroundStyle(.tint)
-                        .accessibilityHidden(true)
+                    ZStack {
+                        RoundedRectangle(cornerRadius: 22, style: .continuous)
+                            .fill(.tint)
+                        Image(systemName: "book.pages.fill")
+                            .font(.system(size: 48, weight: .medium))
+                            .foregroundStyle(.white)
+                    }
+                    .frame(width: 104, height: 104)
+                    .shadow(color: .black.opacity(0.12), radius: 18, y: 8)
+                    .accessibilityHidden(true)
 
                     VStack(spacing: 8) {
-                        Text("Welcome to ReaderFlow")
+                        Text("Welcome to Storyshift")
                             .font(.largeTitle.bold())
                             .multilineTextAlignment(.center)
-                        Text("A calm, private reader that keeps your books and reading history on this device.")
+                        Text("Discover stories to read, listen to, or watch.")
                             .font(.title3)
                             .foregroundStyle(.secondary)
                             .multilineTextAlignment(.center)
@@ -26,12 +32,12 @@ struct WelcomeView: View {
                         WelcomeFeature(
                             icon: "playpause.fill",
                             title: "Tap to pause or continue",
-                            detail: "ReaderFlow scrolls at your pace. Tap the page whenever you want to stop."
+                            detail: "The ebook reader scrolls at your pace. Tap the page whenever you want to stop."
                         )
                         WelcomeFeature(
                             icon: "arrow.up.and.down.and.arrow.left.and.right",
-                            title: "Swipe at the right edge for speed",
-                            detail: "Move up or down near the right edge while reading to make small speed changes."
+                            title: "Glide to change speed",
+                            detail: "Swipe up or down along the right edge while reading to make small speed changes."
                         )
                         WelcomeFeature(
                             icon: "text.quote",
@@ -41,7 +47,7 @@ struct WelcomeView: View {
                         WelcomeFeature(
                             icon: "lock.shield.fill",
                             title: "Local by design",
-                            detail: "ReaderFlow does not upload your books, excerpts, or reading activity."
+                            detail: "Your imported books, excerpts, and bookmarks stay on this device."
                         )
                     }
                 }
@@ -50,12 +56,12 @@ struct WelcomeView: View {
                 .frame(maxWidth: .infinity)
             }
             .safeAreaInset(edge: .bottom) {
-                Button("Start Reading", action: onContinue)
+                Button("Explore Stories", action: onContinue)
                     .buttonStyle(.borderedProminent)
                     .controlSize(.large)
                     .frame(maxWidth: 620)
                     .frame(maxWidth: .infinity)
-                    .accessibilityHint("Closes this introduction and opens your library")
+                    .accessibilityHint("Closes this introduction and opens Discover")
                     .padding(.horizontal, 24)
                     .padding(.vertical, 12)
                     .background(.bar)

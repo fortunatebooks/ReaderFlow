@@ -33,6 +33,7 @@ struct ReaderLocator: Codable, Hashable {
     var contentHash: String?
     var readiumLocatorJSON: Data?
     var createdAt: Date
+    var anchorId: String? = nil
 }
 
 struct ReaderInitialPosition: Hashable {
@@ -41,19 +42,22 @@ struct ReaderInitialPosition: Hashable {
     var chapterProgression: Double?
     var scrollY: Double?
     var documentHeight: Double?
+    var anchorId: String?
 
     init(
         progress: Double,
         href: String? = nil,
         chapterProgression: Double? = nil,
         scrollY: Double? = nil,
-        documentHeight: Double? = nil
+        documentHeight: Double? = nil,
+        anchorId: String? = nil
     ) {
         self.progress = ReaderInitialPosition.bounded(progress)
         self.href = href
         self.chapterProgression = chapterProgression.map(ReaderInitialPosition.bounded)
         self.scrollY = scrollY.map { max(0, $0) }
         self.documentHeight = documentHeight.map { max(1, $0) }
+        self.anchorId = anchorId
     }
 
     init(locator: ReaderLocator) {

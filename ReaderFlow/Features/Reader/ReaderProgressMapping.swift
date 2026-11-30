@@ -9,7 +9,8 @@ extension ReaderNavigationRequest {
             fallbackProgress: position.progress,
             scrollY: position.scrollY,
             documentHeight: position.documentHeight,
-            highlightId: highlightId
+            highlightId: highlightId,
+            anchorId: position.anchorId
         )
     }
 }
@@ -48,7 +49,8 @@ extension ReaderProgressMessage {
             domTextPath: nil,
             contentHash: nil,
             readiumLocatorJSON: nil,
-            createdAt: createdAt
+            createdAt: createdAt,
+            anchorId: anchorId
         )
         return try? JSONEncoder().encode(locator)
     }

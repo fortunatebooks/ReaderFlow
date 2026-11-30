@@ -5,26 +5,37 @@ struct AppRootView: View {
     @Environment(\.modelContext) private var modelContext
     @Query private var books: [BookEntity]
     @AppStorage("hasCompletedWelcome") private var hasCompletedWelcome = false
+    @State private var fixtureIsReady = false
 
     var body: some View {
-        LibraryView()
-            .task {
-                performLaunchMaintenance()
-            }
-            .sheet(isPresented: welcomePresentation) {
-                WelcomeView {
-                    hasCompletedWelcome = true
+        Group {
+            if requiresUITestFixture, !fixtureIsReady {
+                ProgressView("Preparing test library…")
+                    .task {
+                        prepareUITestFixture()
+                    }
+            } else {
+                Group {
+                    if requiresUITestFixture {
+                        LibraryView()
+                    } else {
+                        StoryshiftView(discoveryEnabled: hasCompletedWelcome)
+                    }
                 }
-                .interactiveDismissDisabled()
+                .task {
+                    performLaunchMaintenance()
+                }
             }
+        }
+        .sheet(isPresented: welcomePresentation) {
+            WelcomeView {
+                hasCompletedWelcome = true
+            }
+            .interactiveDismissDisabled()
+        }
     }
 
     private func performLaunchMaintenance() {
-        #if DEBUG
-            if ProcessInfo.processInfo.arguments.contains("--readerflow-ui-test-seed") {
-                try? UITestFixtureSeeder(modelContext: modelContext).seed()
-            }
-        #endif
         guard let store = try? AppFileStore() else {
             return
         }
@@ -44,6 +55,25 @@ struct AppRootView: View {
         if changedMetadata {
             try? modelContext.save()
         }
+    }
+
+    private var requiresUITestFixture: Bool {
+        #if DEBUG
+            ProcessInfo.processInfo.arguments.contains("--readerflow-ui-test-seed")
+        #else
+            false
+        #endif
+    }
+
+    private func prepareUITestFixture() {
+        #if DEBUG
+            do {
+                try UITestFixtureSeeder(modelContext: modelContext).seed()
+            } catch {
+                assertionFailure("Unable to prepare UI-test fixture: \(error)")
+            }
+        #endif
+        fixtureIsReady = true
     }
 
     private static let exportFileRetentionInterval: TimeInterval = 24 * 60 * 60
